@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "WorkConnect",
+    "slug": "workconnect",
+    "version": "1.0.0",
+    "scheme": "workconnect",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.workconnect.app",
+      "permissions": [
+        "NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.workconnect.app",
+      "supportsTablet": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications"
+    ]
+  }
+}

@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
+    }
+
+    function isWorker() {
+      return isSignedIn() && request.auth.token.role == 'worker';
+    }
+
+    function isEmployer() {
+      return isSignedIn() && request.auth.token.role == 'employer';
+    }
+
+    function isAccountActive() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'active';
+    }
+
+    function isValidUserUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['role', 'accountStatus', 'uid', 'firebaseUid', 'createdAt', 'phoneVerified']);
+    }
+
+    function isVerifiedWorker() {
+      return isWorker() &&
+        exists(/databases/$(database)/documents/workerProfiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/workerProfiles/$(request.auth.uid)).data.verificationStatus == 'verified';
+    }
+
+    function isVerifiedEmployer() {
+      return isEmployer() &&
+        exists(/databases/$(database)/documents/employerProfiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/employerProfiles/$(request.auth.uid)).data.verificationStatus == 'verified';
+    }
+
+    function isValidJobCreate() {
+      let data = request.resource.data;
+      return isVerifiedEmployer() &&
+        isAccountActive() &&
+        data.employerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 3 &&
+        data.requiredWorkers is int && data.requiredWorkers >= 1 &&
+        data.acceptedWorkers == 0 &&
+        data.matchingMode in ['area', 'pincode', 'taluk', 'district'] &&
+        data.status in ['draft', 'open'] &&
+        data.state is string &&
+        data.district is string &&
+        data.taluk is string &&
+        data.area is string &&
+        data.pincode is string;
+    }
+
+    // 1. users
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      // Initial creation allowed only with non-privileged role and active status; role escalation blocked
+      allow create: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role in ['worker', 'employer'] &&
+        request.resource.data.accountStatus == 'active';
+      allow update: if (isOwner(uid) && isValidUserUpdate()) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // 2. workerProfiles
+    match /workerProfiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || (isVerifiedEmployer() && isAccountActive());
+      allow create: if isOwner(uid) &&
+        request.resource.data.userId == uid &&
+        request.resource.data.verificationStatus in ['pending', 'unverified'];
+      allow update: if (isOwner(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'userId', 'verificationStatus', 'verifiedBy', 'verifiedAt', 'rejectionReason'
+        ])) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // 3. employerProfiles
+    match /employerProfiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) &&
+        request.resource.data.userId == uid &&
+        request.resource.data.verificationStatus in ['pending', 'unverified'];
+      allow update: if (isOwner(uid) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'userId', 'verificationStatus', 'verifiedBy', 'verifiedAt', 'rejectionReason'
+        ])) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // 4. jobs
+    match /jobs/{jobId} {
+      allow read: if isSignedIn() && (
+        resource.data.status == 'open' ||
+        resource.data.employerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidJobCreate();
+      allow update: if (isEmployer() &&
+        resource.data.employerId == request.auth.uid &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['employerId', 'acceptedWorkers'])) || isAdmin();
+      allow delete: if (isEmployer() && resource.data.employerId == request.auth.uid) || isAdmin();
+    }
+
+    // 5. applications
+    match /applications/{applicationId} {
+      allow read: if isSignedIn() && (
+        resource.data.workerId == request.auth.uid ||
+        resource.data.employerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerifiedWorker() &&
+        isAccountActive() &&
+        request.resource.data.workerId == request.auth.uid &&
+        request.resource.data.status in ['applied', 'notified'];
+      // Acceptance/capacity updates must go through Cloud Functions (Admin SDK); worker can cancel own application
+      allow update: if (isWorker() &&
+        resource.data.workerId == request.auth.uid &&
+        request.resource.data.status == 'cancelled' &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['jobId', 'workerId', 'employerId'])) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // 6. notifications
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
+      allow create, delete: if isAdmin();
+    }
+
+    // 7. attendance (created/updated by employer or Cloud Functions; readable by worker, employer, admin)
+    match /attendance/{attendanceId} {
+      allow read: if isSignedIn() && (
+        resource.data.workerId == request.auth.uid ||
+        resource.data.employerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if isAdmin();
+    }
+
+    // 8. transactions (payment tracking - protected; server/Cloud Functions write only)
+    match /transactions/{transactionId} {
+      allow read: if isSignedIn() && (
+        resource.data.workerId == request.auth.uid ||
+        resource.data.employerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if isAdmin();
+    }
+
+    // 9. reviews
+    match /reviews/{reviewId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isAccountActive() &&
+        request.resource.data.reviewerId == request.auth.uid &&
+        request.resource.data.rating >= 1 &&
+        request.resource.data.rating <= 5;
+      allow update, delete: if isAdmin();
+    }
+
+    // 10. reports
+    match /reports/{reportId} {
+      allow read: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isAccountActive() &&
+        request.resource.data.reporterId == request.auth.uid &&
+        request.resource.data.status == 'open';
+      allow update, delete: if isAdmin();
+    }
+
+    // 11. categories
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 12. adminLogs (strictly admin read, server write)
+    match /adminLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // 13. deviceTokens
+    match /deviceTokens/{tokenId} {
+      allow read, write: if isSignedIn() && (
+        (resource == null && request.resource.data.userId == request.auth.uid) ||
+        (resource != null && resource.data.userId == request.auth.uid)
+      );
+    }
+
+    // 14. conversations & messages
+    match /conversations/{conversationId} {
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow write: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants ||
+          isAdmin()
+        );
+        allow write: if isAdmin();
+      }
+    }
+  }
+}

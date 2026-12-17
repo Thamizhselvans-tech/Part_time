@@ -1,0 +1,20 @@
+{
+  "name": "workconnect",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WorkConnect – Hyperlocal job marketplace connecting workers and employers across web, Android, and iOS.",
+  "workspaces": [
+    "shared",
+    "backend",
+    "web",
+    "mobile"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=shared run build",
+    "build:backend": "npm --workspace=backend run build",
+    "dev:backend": "npm --workspace=backend run dev",
+    "test:backend": "npm --workspace=backend run test",
+    "lint:backend": "npm --workspace=backend run lint",
+    "typecheck": "npm --workspace=shared run typecheck && npm --workspace=backend run typecheck"
+  }
+}

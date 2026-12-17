@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.role == 'admin';
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') &&
+        request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    function isDocument() {
+      return request.resource.contentType.matches('application/pdf|image/(jpeg|jpg|png|webp)') &&
+        request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    // Worker profile images
+    match /users/{uid}/profile/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid && isImage();
+    }
+
+    // Employer business images
+    match /employers/{uid}/business/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == uid && isImage();
+    }
+
+    // Employer verification documents (private: only owner and admins)
+    match /employers/{uid}/verification/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isSignedIn() && request.auth.uid == uid && isDocument();
+    }
+
+    // Job images
+    match /jobs/{employerId}/{jobId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == employerId && isImage();
+    }
+
+    // Deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
