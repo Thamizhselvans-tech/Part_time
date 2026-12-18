@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ShieldCheck, Lock, Mail, Smartphone } from 'lucide-react';
+import { Lock, Mail, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const AdminLoginPage: React.FC = () => {
@@ -47,9 +47,11 @@ export const AdminLoginPage: React.FC = () => {
         className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 shadow-sm"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#142B5E] text-white">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="WorkConnect Logo"
+            className="h-11 w-11 rounded-xl object-cover shadow-sm"
+          />
           <div>
             <h1 className="text-xl font-bold text-[#142B5E] dark:text-white">WorkConnect Admin</h1>
             <p className="text-xs text-slate-500">Work Today. Earn Tomorrow.</p>

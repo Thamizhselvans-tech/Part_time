@@ -498,12 +498,19 @@ export const AdminPortal: React.FC = () => {
       >
         <div>
           <div className="flex items-center justify-between px-4 py-4 border-b border-white/10">
-            {!collapsed && (
-              <div>
-                <p className="font-bold text-base tracking-tight">WorkConnect</p>
-                <p className="text-[11px] text-blue-200">Admin Console</p>
-              </div>
-            )}
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/logo.png"
+                alt="WorkConnect Logo"
+                className="h-9 w-9 rounded-lg object-cover shrink-0"
+              />
+              {!collapsed && (
+                <div>
+                  <p className="font-bold text-base tracking-tight">WorkConnect</p>
+                  <p className="text-[11px] text-blue-200">Admin Console</p>
+                </div>
+              )}
+            </div>
             <button
               onClick={() => setCollapsed(!collapsed)}
               aria-label="Toggle sidebar"

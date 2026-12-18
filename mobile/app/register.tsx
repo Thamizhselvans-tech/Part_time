@@ -170,6 +170,9 @@ export default function RegisterScreen() {
 
             <AnimatedButton title={submitting ? 'Creating...' : t.register} disabled={submitting} onPress={handleRegister} />
           </AnimatedCard>
+          <View style={{ marginTop: 12 }}>
+            <AnimatedButton title={`Already registered? ${t.login}`} variant="outline" onPress={() => router.replace('/login')} />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

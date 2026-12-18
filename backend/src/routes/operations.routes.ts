@@ -28,8 +28,15 @@ router.post(
   validate(createTransactionSchema),
   opsController.createTransaction
 );
+router.patch(
+  '/transactions/:id',
+  authenticate,
+  authorizeRoles('employer', 'admin'),
+  opsController.updateTransactionStatus
+);
 router.get('/transactions', authenticate, opsController.listTransactions);
 
 router.post('/reviews', authenticate, validate(createReviewSchema), opsController.createReview);
+router.get('/reviews', authenticate, opsController.listReviews);
 
 export default router;

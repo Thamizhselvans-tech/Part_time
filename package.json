@@ -16,5 +16,14 @@
     "test:backend": "npm --workspace=backend run test",
     "lint:backend": "npm --workspace=backend run lint",
     "typecheck": "npm --workspace=shared run typecheck && npm --workspace=backend run typecheck"
+  },
+  "overrides": {
+    "expo": "~52.0.35",
+    "react-native": "0.76.9",
+    "expo-font": "~13.0.4",
+    "metro": "0.81.5",
+    "metro-cache": "0.81.5",
+    "metro-config": "0.81.5",
+    "metro-transform-worker": "0.81.5"
   }
 }

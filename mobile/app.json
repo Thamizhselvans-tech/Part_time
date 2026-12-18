@@ -2,14 +2,25 @@
   "expo": {
     "name": "WorkConnect",
     "slug": "workconnect",
+    "owner": "tp0911",
     "version": "1.0.0",
     "scheme": "workconnect",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#142B5E"
+    },
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "android": {
       "package": "com.workconnect.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#142B5E"
+      },
       "permissions": [
-        "NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "blockedPermissions": [
         "ACCESS_COARSE_LOCATION",
@@ -19,12 +30,23 @@
     },
     "ios": {
       "bundleIdentifier": "com.workconnect.app",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
       "expo-notifications"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "f9c32c3e-d73c-4ca0-b7d7-23c1f31efed7"
+      }
+    }
   }
 }

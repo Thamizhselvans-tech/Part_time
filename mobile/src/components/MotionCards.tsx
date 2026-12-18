@@ -1,12 +1,5 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleProp, Text, View, ViewStyle } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Pressable, StyleProp, Text, View, ViewStyle } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { radius } from '../theme/tokens';
 
@@ -16,23 +9,18 @@ export const AnimatedCard: React.FC<{
   delay?: number;
 }> = ({ children, style, delay = 0 }) => {
   const { colors } = useAuth();
-  const reduced = useReducedMotion();
-  const opacity = useSharedValue(reduced ? 1 : 0);
-  const translateY = useSharedValue(reduced ? 0 : 12);
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(12)).current;
 
   useEffect(() => {
-    if (reduced) return;
     const timer = setTimeout(() => {
-      opacity.value = withTiming(1, { duration: 240 });
-      translateY.value = withTiming(0, { duration: 240 });
+      Animated.parallel([
+        Animated.timing(opacity, { toValue: 1, duration: 240, useNativeDriver: true }),
+        Animated.timing(translateY, { toValue: 0, duration: 240, useNativeDriver: true }),
+      ]).start();
     }, delay);
     return () => clearTimeout(timer);
-  }, [delay, reduced]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: translateY.value }],
-  }));
+  }, [delay, opacity, translateY]);
 
   return (
     <Animated.View
@@ -48,8 +36,9 @@ export const AnimatedCard: React.FC<{
           shadowOpacity: 0.05,
           shadowRadius: 8,
           elevation: 2,
+          opacity,
+          transform: [{ translateY }],
         },
-        animStyle,
         style,
       ]}
     >
@@ -65,12 +54,7 @@ export const AnimatedButton: React.FC<{
   disabled?: boolean;
 }> = ({ title, onPress, variant = 'primary', disabled }) => {
   const { colors } = useAuth();
-  const reduced = useReducedMotion();
-  const scale = useSharedValue(1);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  const scale = useRef(new Animated.Value(1)).current;
 
   const bg =
     variant === 'primary'
@@ -80,15 +64,15 @@ export const AnimatedButton: React.FC<{
       : 'transparent';
 
   return (
-    <Animated.View style={animStyle}>
+    <Animated.View style={{ transform: [{ scale }] }}>
       <Pressable
         disabled={disabled}
         onPress={onPress}
         onPressIn={() => {
-          if (!reduced) scale.value = withSpring(0.97);
+          Animated.spring(scale, { toValue: 0.97, useNativeDriver: true }).start();
         }}
         onPressOut={() => {
-          if (!reduced) scale.value = withSpring(1);
+          Animated.spring(scale, { toValue: 1, useNativeDriver: true }).start();
         }}
         accessibilityRole="button"
         accessibilityLabel={title}
@@ -130,8 +114,8 @@ export const SkeletonCard: React.FC = () => {
         marginBottom: 12,
       }}
     >
-      <View style={{ height: 16, width: '55%', backgroundColor: colors.border, borderRadius: 6, marginBottom: 10 }} />
-      <View style={{ height: 12, width: '80%', backgroundColor: colors.border, borderRadius: 6, marginBottom: 8 }} />
+      <View style={{ height: 14, width: '60%', backgroundColor: colors.border, borderRadius: 6, marginBottom: 10 }} />
+      <View style={{ height: 12, width: '85%', backgroundColor: colors.border, borderRadius: 6, marginBottom: 8 }} />
       <View style={{ height: 12, width: '40%', backgroundColor: colors.border, borderRadius: 6 }} />
     </View>
   );

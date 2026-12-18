@@ -152,6 +152,75 @@ export const createReview = async (
   }
 };
 
+export const listReviews = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const parsed = paginationQuerySchema.parse(req.query);
+    const targetUserId = typeof req.query.targetUserId === 'string' ? req.query.targetUserId : '';
+    const ref = firestore.collection('reviews');
+    const snap = targetUserId
+      ? await ref.where('targetUserId', '==', targetUserId).get()
+      : await ref.where('targetUserId', '==', req.user!.uid).get();
+
+    const items = snap.docs.map((d) => serializeDoc<Record<string, unknown>>(d)!);
+    const total = items.length;
+    const avgRating =
+      total > 0
+        ? Number(
+            (items.reduce((sum, r) => sum + Number(r.rating || 0), 0) / total).toFixed(1)
+          )
+        : 0;
+    const start = (parsed.page - 1) * parsed.limit;
+    res.status(200).json({
+      success: true,
+      data: {
+        ...buildPaginatedResult(
+          items.slice(start, start + parsed.limit),
+          total,
+          parsed.page,
+          parsed.limit
+        ),
+        avgRating,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updateTransactionStatus = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { paymentStatus, notes } = req.body as {
+      paymentStatus?: 'pending' | 'paid' | 'failed';
+      notes?: string;
+    };
+    const ref = firestore.collection('transactions').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      throw new AppError(404, 'TRANSACTION_NOT_FOUND', 'Transaction not found');
+    }
+    if (snap.data()!.employerId !== req.user!.uid && req.user!.role !== 'admin') {
+      throw new AppError(403, 'FORBIDDEN', 'Only the owning employer or admin can update payment');
+    }
+    const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (paymentStatus) updates.paymentStatus = paymentStatus;
+    if (notes !== undefined) updates.notes = notes;
+    await ref.update(updates);
+    const updated = await ref.get();
+    res.status(200).json({ success: true, data: { transaction: serializeDoc(updated) } });
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const listCategories = async (
   _req: AuthenticatedRequest,
   res: Response,

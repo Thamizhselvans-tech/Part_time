@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { api, getStoredRefreshToken, setTokens } from '../lib/api';
+import {
+  getFirebaseAuth,
+  signOutFirebaseAuth,
+  subscribeFirebaseAuthState,
+} from '../config/firebase';
+import { registerForPushNotificationsAsync } from '../lib/notifications';
 import { Language, translations } from '../i18n/translations';
 import { darkColors, lightColors } from '../theme/tokens';
 
@@ -11,6 +17,8 @@ export interface MobileUser {
   phone: string;
   role: 'worker' | 'employer' | 'admin';
   isVerified: boolean;
+  verificationStatus?: string;
+  accountStatus?: string;
   location: {
     country: string;
     state: string;
@@ -29,6 +37,18 @@ interface AuthContextValue {
   colors: typeof lightColors;
   setLang: (l: Language) => void;
   login: (email: string, password: string) => Promise<MobileUser>;
+  loginWithFirebaseIdToken: (
+    idToken: string,
+    provisionPayload?: {
+      fullName: string;
+      phoneNumber: string;
+      email?: string;
+      role: 'worker' | 'employer';
+      businessName?: string;
+      businessType?: string;
+      location: Record<string, string>;
+    }
+  ) => Promise<MobileUser>;
   register: (payload: Record<string, unknown>) => Promise<MobileUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -47,6 +67,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshSession = async () => {
     try {
+      const fbAuth = getFirebaseAuth();
+      const fbUser = fbAuth?.currentUser;
+      if (fbUser) {
+        const idToken = await fbUser.getIdToken(true);
+        await setTokens(idToken);
+        const meRes = await api.get('/auth/me');
+        const u = meRes.data?.data?.user as MobileUser;
+        setUser(u);
+        registerForPushNotificationsAsync();
+        return;
+      }
+
       const refreshToken = await getStoredRefreshToken();
       if (!refreshToken) {
         setUser(null);
@@ -56,8 +88,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { accessToken, refreshToken: nextRefresh, user: u } = res.data.data;
       await setTokens(accessToken, nextRefresh);
       setUser(u);
+      registerForPushNotificationsAsync();
     } catch {
-      await setTokens(null, null);
+      await setTokens(null, null).catch(() => null);
       setUser(null);
     } finally {
       setLoading(false);
@@ -65,7 +98,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    refreshSession();
+    const unsub = subscribeFirebaseAuthState(() => {
+      refreshSession();
+    });
+    return () => unsub();
   }, []);
 
   const login = async (email: string, password: string): Promise<MobileUser> => {
@@ -73,6 +109,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { accessToken, refreshToken, user: u } = res.data.data;
     await setTokens(accessToken, refreshToken);
     setUser(u);
+    registerForPushNotificationsAsync();
+    return u;
+  };
+
+  const loginWithFirebaseIdToken = async (
+    idToken: string,
+    provisionPayload?: {
+      fullName: string;
+      phoneNumber: string;
+      email?: string;
+      role: 'worker' | 'employer';
+      businessName?: string;
+      businessType?: string;
+      location: Record<string, string>;
+    }
+  ): Promise<MobileUser> => {
+    await setTokens(idToken);
+    if (provisionPayload) {
+      const res = await api.post('/auth/provision', provisionPayload, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const u = res.data.data.user as MobileUser;
+      setUser(u);
+      registerForPushNotificationsAsync();
+      return u;
+    }
+    const meRes = await api.get('/auth/me', {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    const u = meRes.data.data.user as MobileUser;
+    setUser(u);
+    registerForPushNotificationsAsync();
     return u;
   };
 
@@ -81,22 +149,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { accessToken, refreshToken, user: u } = res.data.data;
     await setTokens(accessToken, refreshToken);
     setUser(u);
+    registerForPushNotificationsAsync();
     return u;
   };
 
   const logout = async () => {
-    const refreshToken = await getStoredRefreshToken();
+    const refreshToken = await getStoredRefreshToken().catch(() => null);
     try {
       if (refreshToken) await api.post('/auth/logout', { refreshToken });
+      await signOutFirebaseAuth();
     } finally {
-      await setTokens(null, null);
+      await setTokens(null, null).catch(() => null);
       setUser(null);
     }
   };
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, lang, t, colors, setLang, login, register, logout, refreshSession }}
+      value={{
+        user,
+        loading,
+        lang,
+        t,
+        colors,
+        setLang,
+        login,
+        loginWithFirebaseIdToken,
+        register,
+        logout,
+        refreshSession,
+      }}
     >
       {children}
     </AuthContext.Provider>
