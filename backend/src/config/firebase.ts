@@ -17,7 +17,13 @@ if ((env.isDev || env.isTest) && !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
 }
 
 if (!admin.apps.length) {
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const credential = serviceAccountJson
+    ? admin.credential.cert(JSON.parse(serviceAccountJson))
+    : undefined;
+
   admin.initializeApp({
+    ...(credential ? { credential } : {}),
     projectId: FIREBASE_PROJECT_ID,
     storageBucket: process.env.FIREBASE_STORAGE_BUCKET || `${FIREBASE_PROJECT_ID}.firebasestorage.app`,
   });

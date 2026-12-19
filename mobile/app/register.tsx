@@ -3,8 +3,17 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
+import { extractApiError, getApiBaseUrl, setApiBaseUrl } from '../src/lib/api';
 import { TAMIL_NADU_DISTRICTS } from '../src/constants/locations';
 import { AnimatedButton, AnimatedCard } from '../src/components/MotionCards';
+
+const normalizePhone = (raw: string): string => {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.startsWith('91') && digits.length === 12) return `+${digits}`;
+  if (raw.trim().startsWith('+')) return `+${digits}`;
+  return digits ? `+${digits}` : '';
+};
 
 export default function RegisterScreen() {
   const { role: initialRole } = useLocalSearchParams<{ role?: string }>();
@@ -25,38 +34,72 @@ export default function RegisterScreen() {
   const [pincode, setPincode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [serverUrl, setServerUrl] = useState(getApiBaseUrl());
 
   const districts = Object.keys(TAMIL_NADU_DISTRICTS);
   const taluks = TAMIL_NADU_DISTRICTS[district] || [];
 
   const handleRegister = async () => {
     setError('');
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    const normalizedPhone = normalizePhone(phone);
+    const trimmedPincode = (pincode.trim() || '600042').replace(/\D/g, '');
+
+    if (trimmedName.length < 2) {
+      setError('Full Name must be at least 2 characters.');
+      return;
+    }
+    if (role === 'employer' && companyName.trim().length < 2) {
+      setError('Business / Shop Name must be at least 2 characters.');
+      return;
+    }
+    if (!/^\+?[0-9]{10,15}$/.test(normalizedPhone)) {
+      setError('Enter a valid 10-digit mobile number (e.g. 9876543210 or +919876543210).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/[a-z]/.test(password) ||
+      !/[0-9]/.test(password)
+    ) {
+      setError('Password must be 8+ characters with 1 uppercase, 1 lowercase, and 1 number (e.g. Work1234).');
+      return;
+    }
+    if (!/^[0-9]{6}$/.test(trimmedPincode)) {
+      setError('Pincode must be a 6-digit number (e.g. 600042).');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const u = await register({
-        name,
-        email,
-        phone,
+        name: trimmedName,
+        email: trimmedEmail,
+        phone: normalizedPhone,
         password,
         role,
-        ...(role === 'employer' && companyName ? { companyName } : {}),
+        ...(role === 'employer' && companyName.trim() ? { companyName: companyName.trim() } : {}),
         location: {
           country: 'India',
           state: 'Tamil Nadu',
           district,
           taluk,
           city: taluk,
-          area: area || taluk,
-          locality: area || taluk,
-          pincode: pincode || '600042',
+          area: area.trim() || taluk,
+          locality: area.trim() || taluk,
+          pincode: trimmedPincode,
         },
       });
       router.replace(u.role === 'employer' ? '/(employer)' : '/(worker)');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Registration failed. Check all fields.';
-      setError(msg);
+      setError(extractApiError(err, 'Registration failed. Check all fields.'));
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +156,7 @@ export default function RegisterScreen() {
             )}
             <TextInput placeholder="Phone (+919876543210)" placeholderTextColor={colors.textMuted} value={phone} onChangeText={setPhone} keyboardType="phone-pad" style={inputStyle} />
             <TextInput placeholder="Email" placeholderTextColor={colors.textMuted} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" style={inputStyle} />
-            <TextInput placeholder="Password (Min 8 chars, A-z, 0-9)" placeholderTextColor={colors.textMuted} value={password} onChangeText={setPassword} secureTextEntry style={inputStyle} />
+            <TextInput placeholder="Password (e.g. Work1234)" placeholderTextColor={colors.textMuted} value={password} onChangeText={setPassword} secureTextEntry style={inputStyle} />
 
             <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, marginBottom: 8 }}>
               TAMIL NADU LOCATION (MANUAL — NO GPS)
@@ -166,12 +209,38 @@ export default function RegisterScreen() {
             </ScrollView>
 
             <TextInput placeholder="Area / Locality" placeholderTextColor={colors.textMuted} value={area} onChangeText={setArea} style={inputStyle} />
-            <TextInput placeholder="Pincode (e.g. 600042)" placeholderTextColor={colors.textMuted} value={pincode} onChangeText={setPincode} keyboardType="number-pad" style={inputStyle} />
+            <TextInput placeholder="Pincode (e.g. 600042)" placeholderTextColor={colors.textMuted} value={pincode} onChangeText={setPincode} keyboardType="number-pad" maxLength={6} style={inputStyle} />
 
             <AnimatedButton title={submitting ? 'Creating...' : t.register} disabled={submitting} onPress={handleRegister} />
           </AnimatedCard>
-          <View style={{ marginTop: 12 }}>
+
+          <View style={{ marginTop: 12, gap: 10 }}>
             <AnimatedButton title={`Already registered? ${t.login}`} variant="outline" onPress={() => router.replace('/login')} />
+            <Pressable onPress={() => setShowServerConfig(!showServerConfig)} style={{ paddingVertical: 6, alignItems: 'center' }}>
+              <Text style={{ fontSize: 12, color: colors.textMuted }}>
+                Server: {getApiBaseUrl()} (Tap to change)
+              </Text>
+            </Pressable>
+            {showServerConfig && (
+              <AnimatedCard>
+                <TextInput
+                  value={serverUrl}
+                  onChangeText={setServerUrl}
+                  autoCapitalize="none"
+                  placeholder="http://127.0.0.1:5000/api/v1"
+                  placeholderTextColor={colors.textMuted}
+                  style={inputStyle}
+                />
+                <AnimatedButton
+                  title="Save Server URL"
+                  variant="outline"
+                  onPress={async () => {
+                    await setApiBaseUrl(serverUrl);
+                    setShowServerConfig(false);
+                  }}
+                />
+              </AnimatedCard>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

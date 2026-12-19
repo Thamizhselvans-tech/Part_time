@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import { api, getStoredRefreshToken, setTokens } from '../lib/api';
+import { api, getStoredRefreshToken, loadStoredApiBaseUrl, setTokens } from '../lib/api';
 import {
   getFirebaseAuth,
   signOutFirebaseAuth,
@@ -67,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshSession = async () => {
     try {
+      await loadStoredApiBaseUrl();
       const fbAuth = getFirebaseAuth();
       const fbUser = fbAuth?.currentUser;
       if (fbUser) {

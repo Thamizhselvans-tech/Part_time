@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import axios from 'axios';
 import { useAuth } from '../src/context/AuthContext';
+import { extractApiError, getApiBaseUrl, setApiBaseUrl } from '../src/lib/api';
 import { AnimatedButton, AnimatedCard } from '../src/components/MotionCards';
 
 const FIREBASE_API_KEY =
@@ -29,6 +30,8 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [serverUrl, setServerUrl] = useState(getApiBaseUrl());
 
   const routeAfterAuth = async (role: string) => {
     if (role === 'admin') {
@@ -103,10 +106,7 @@ export default function LoginScreen() {
       const u = await login(email.trim(), password);
       await routeAfterAuth(u.role);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Invalid credentials';
-      setError(msg);
+      setError(extractApiError(err, 'Invalid credentials'));
     } finally {
       setSubmitting(false);
     }
@@ -266,6 +266,31 @@ export default function LoginScreen() {
               variant="outline"
               onPress={() => router.replace('/onboarding')}
             />
+            <Pressable onPress={() => setShowServerConfig(!showServerConfig)} style={{ paddingVertical: 6, alignItems: 'center' }}>
+              <Text style={{ fontSize: 12, color: colors.textMuted }}>
+                Server: {getApiBaseUrl()} (Tap to change)
+              </Text>
+            </Pressable>
+            {showServerConfig && (
+              <AnimatedCard>
+                <TextInput
+                  value={serverUrl}
+                  onChangeText={setServerUrl}
+                  autoCapitalize="none"
+                  placeholder="http://127.0.0.1:5000/api/v1"
+                  placeholderTextColor={colors.textMuted}
+                  style={inputStyle}
+                />
+                <AnimatedButton
+                  title="Save Server URL"
+                  variant="outline"
+                  onPress={async () => {
+                    await setApiBaseUrl(serverUrl);
+                    setShowServerConfig(false);
+                  }}
+                />
+              </AnimatedCard>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

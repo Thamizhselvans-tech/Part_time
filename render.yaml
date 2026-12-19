@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: workconnect-api
+    runtime: node
+    plan: free
+    buildCommand: npm install --legacy-peer-deps && npm run build:shared && npm run build:backend
+    startCommand: node backend/dist/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FIREBASE_PROJECT_ID
+        value: partime-3d639
+      - key: CORS_ORIGINS
+        value: https://partime-3d639.web.app,https://partime-3d639.firebaseapp.com
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false

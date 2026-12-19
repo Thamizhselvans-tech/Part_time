@@ -1,13 +1,37 @@
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 
-export const API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:5000/api/v1';
+export const DEFAULT_API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5000/api/v1';
 export const SOCKET_URL =
-  process.env.EXPO_PUBLIC_SOCKET_URL || 'http://10.0.2.2:5000';
+  process.env.EXPO_PUBLIC_SOCKET_URL || 'http://127.0.0.1:5000';
 
 const REFRESH_KEY = 'wc_refresh_token';
+const API_URL_KEY = 'wc_api_base_url';
 let accessTokenInMemory: string | null = null;
+let currentBaseUrl = DEFAULT_API_BASE_URL;
+
+export const getApiBaseUrl = () => currentBaseUrl;
+
+export const setApiBaseUrl = async (url: string) => {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  if (!cleaned) return;
+  currentBaseUrl = cleaned.endsWith('/api/v1') ? cleaned : `${cleaned}/api/v1`;
+  api.defaults.baseURL = currentBaseUrl;
+  await SecureStore.setItemAsync(API_URL_KEY, currentBaseUrl).catch(() => null);
+};
+
+export const loadStoredApiBaseUrl = async () => {
+  try {
+    const saved = await SecureStore.getItemAsync(API_URL_KEY);
+    if (saved) {
+      currentBaseUrl = saved;
+      api.defaults.baseURL = saved;
+    }
+  } catch {
+    // ignore
+  }
+};
 
 export const setTokens = async (accessToken: string | null, refreshToken?: string | null) => {
   accessTokenInMemory = accessToken;
@@ -21,8 +45,33 @@ export const setTokens = async (accessToken: string | null, refreshToken?: strin
 export const getAccessToken = () => accessTokenInMemory;
 export const getStoredRefreshToken = () => SecureStore.getItemAsync(REFRESH_KEY);
 
+export const extractApiError = (err: unknown, fallback = 'Request failed'): string => {
+  const axErr = err as {
+    response?: {
+      data?: {
+        error?: {
+          message?: string;
+          details?: Array<{ path?: string; message?: string }>;
+        };
+      };
+    };
+    message?: string;
+  };
+  if (!axErr?.response) {
+    return `Cannot reach server at ${currentBaseUrl}. Connect USB (adb reverse) or update Server URL.`;
+  }
+  const details = axErr.response.data?.error?.details;
+  if (Array.isArray(details) && details.length > 0) {
+    return details
+      .map((d) => (d.path ? `${d.path}: ${d.message || 'invalid'}` : d.message || 'invalid'))
+      .join('\n');
+  }
+  return axErr.response.data?.error?.message || axErr.message || fallback;
+};
+
 export const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: currentBaseUrl,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
     'x-client-platform': 'mobile',
@@ -30,6 +79,7 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
+  config.baseURL = currentBaseUrl;
   if (accessTokenInMemory) {
     config.headers.Authorization = `Bearer ${accessTokenInMemory}`;
   }
@@ -51,9 +101,9 @@ api.interceptors.response.use(
       if (storedRefresh) {
         try {
           const refreshRes = await axios.post(
-            `${API_BASE_URL}/auth/refresh`,
+            `${currentBaseUrl}/auth/refresh`,
             { refreshToken: storedRefresh },
-            { headers: { 'x-client-platform': 'mobile' } }
+            { headers: { 'x-client-platform': 'mobile' }, timeout: 15000 }
           );
           const { accessToken, refreshToken } = refreshRes.data.data;
           await setTokens(accessToken, refreshToken);
