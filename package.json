@@ -24,6 +24,7 @@
     "metro": "0.81.5",
     "metro-cache": "0.81.5",
     "metro-config": "0.81.5",
-    "metro-transform-worker": "0.81.5"
+    "metro-transform-worker": "0.81.5",
+    "typescript": "5.7.3"
   }
 }
