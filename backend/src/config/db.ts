@@ -11,7 +11,15 @@ export const connectDatabase = async (customUri?: string): Promise<void> => {
   let uri = customUri || env.mongodbUri;
 
   if (!uri && (env.isDev || env.isTest)) {
-    const { MongoMemoryServer } = await import('mongodb-memory-server');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { MongoMemoryServer } = require('mongodb-memory-server') as {
+      MongoMemoryServer: {
+        create: (opts: unknown) => Promise<{
+          stop: () => Promise<boolean | void>;
+          getUri: (dbName?: string) => string;
+        }>;
+      };
+    };
     const server = await MongoMemoryServer.create({
       binary: { version: '7.0.14' },
       instance: { dbName: 'workconnect' },
