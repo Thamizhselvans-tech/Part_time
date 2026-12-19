@@ -1,4 +1,5 @@
 import * as admin from 'firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
 import { env } from './env';
 
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'partime-3d639';
@@ -29,8 +30,12 @@ if (!admin.apps.length) {
   });
 }
 
+const FIRESTORE_DATABASE_ID =
+  process.env.FIRESTORE_DATABASE_ID ||
+  (process.env.FIRESTORE_EMULATOR_HOST ? '(default)' : 'default');
+
 export const firebaseAdmin = admin;
-export const firestore = admin.firestore();
+export const firestore = getFirestore(admin.app(), FIRESTORE_DATABASE_ID);
 export const firebaseAuth = admin.auth();
 export const firebaseStorage = admin.storage();
 
