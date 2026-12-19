@@ -1,8 +1,8 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
+import { TabIcon } from '../../src/components/TabIcon';
 
 export default function EmployerTabsLayout() {
   const { colors, t } = useAuth();
@@ -36,7 +36,7 @@ export default function EmployerTabsLayout() {
         options={{
           title: t.home,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={22} color={color} />
+            <TabIcon name="home" size={22} color={color} focused={focused} />
           ),
         }}
       />
@@ -45,7 +45,7 @@ export default function EmployerTabsLayout() {
         options={{
           title: t.myJobs,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'briefcase' : 'briefcase-outline'} size={22} color={color} />
+            <TabIcon name="briefcase" size={22} color={color} focused={focused} />
           ),
         }}
       />
@@ -54,7 +54,7 @@ export default function EmployerTabsLayout() {
         options={{
           title: t.postJob,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'add-circle' : 'add-circle-outline'} size={22} color={color} />
+            <TabIcon name="add-circle" size={22} color={color} focused={focused} />
           ),
         }}
       />
@@ -63,7 +63,7 @@ export default function EmployerTabsLayout() {
         options={{
           title: t.workers,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'people' : 'people-outline'} size={22} color={color} />
+            <TabIcon name="people" size={22} color={color} focused={focused} />
           ),
         }}
       />
@@ -72,7 +72,7 @@ export default function EmployerTabsLayout() {
         options={{
           title: t.profile,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'business' : 'business-outline'} size={22} color={color} />
+            <TabIcon name="business" size={22} color={color} focused={focused} />
           ),
         }}
       />

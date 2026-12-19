@@ -3,8 +3,6 @@ import { Text, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
-import { useFonts } from 'expo-font';
-import { Ionicons } from '@expo/vector-icons';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 
 class AppErrorBoundary extends React.Component<
@@ -63,8 +61,6 @@ const OfflineBanner: React.FC = () => {
 };
 
 export default function RootLayout() {
-  useFonts(Ionicons.font);
-
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
