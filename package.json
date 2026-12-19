@@ -17,6 +17,9 @@
     "lint:backend": "npm --workspace=backend run lint",
     "typecheck": "npm --workspace=shared run typecheck && npm --workspace=backend run typecheck"
   },
+  "dependencies": {
+    "typescript": "5.7.3"
+  },
   "overrides": {
     "expo": "~52.0.35",
     "react-native": "0.76.9",
