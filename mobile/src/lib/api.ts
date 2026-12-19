@@ -2,9 +2,9 @@ import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 
 export const DEFAULT_API_BASE_URL =
-  process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:5000/api/v1';
+  process.env.EXPO_PUBLIC_API_URL || 'https://part-time-1-2jef.onrender.com/api/v1';
 export const SOCKET_URL =
-  process.env.EXPO_PUBLIC_SOCKET_URL || 'http://127.0.0.1:5000';
+  process.env.EXPO_PUBLIC_SOCKET_URL || 'https://part-time-1-2jef.onrender.com';
 
 const REFRESH_KEY = 'wc_refresh_token';
 const API_URL_KEY = 'wc_api_base_url';
@@ -71,7 +71,7 @@ export const extractApiError = (err: unknown, fallback = 'Request failed'): stri
 
 export const api = axios.create({
   baseURL: currentBaseUrl,
-  timeout: 15000,
+  timeout: 45000,
   headers: {
     'Content-Type': 'application/json',
     'x-client-platform': 'mobile',
