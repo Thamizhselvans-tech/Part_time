@@ -39,6 +39,6 @@
     "metro-resolver": "^0.81.5",
     "metro-transform-plugins": "^0.81.5",
     "metro-transform-worker": "^0.81.5",
-    "typescript": "^5.7.3"
+    "typescript": "5.7.3"
   }
 }
