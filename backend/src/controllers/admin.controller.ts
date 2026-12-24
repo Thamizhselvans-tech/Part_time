@@ -4,7 +4,7 @@ import { firebaseAuth, firestore, serverTimestamp } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
 import { comparePassword, hashPassword } from '../utils/crypto';
-import { normalizeLocFields, serializeDoc, toIso } from '../utils/firestoreHelpers';
+import { normalizeLocFields, serializeDoc, toIso, generateUniqueRegistrationId } from '../utils/firestoreHelpers';
 import { buildPaginatedResult } from '../utils/pagination';
 import { createAndDispatchNotification } from '../services/notification.service';
 import { deleteStorageObject } from '../services/storage.service';
@@ -135,6 +135,18 @@ export const listUsers = async (
       .map((d) => serializeDoc<Record<string, unknown>>(d)!)
       .filter((u) => !u.isDeleted);
 
+    // Lazily assign unique registrationId to any legacy users that don't have one yet
+    const missingReg = items.filter((u) => !u.registrationId);
+    if (missingReg.length > 0) {
+      const batch = firestore.batch();
+      for (const u of missingReg) {
+        const regId = await generateUniqueRegistrationId(firestore, String(u.role || 'worker'));
+        u.registrationId = regId;
+        batch.update(firestore.collection('users').doc(String(u.id)), { registrationId: regId });
+      }
+      await batch.commit().catch(() => null);
+    }
+
     if (typeof req.query.role === 'string' && req.query.role) {
       items = items.filter((u) => u.role === req.query.role);
     }
@@ -152,6 +164,53 @@ export const listUsers = async (
     res.status(200).json({
       success: true,
       data: buildPaginatedResult(items.slice(start, start + parsed.limit), total, parsed.page, parsed.limit),
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const lookupUserByRegistrationId = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) {
+      throw new AppError(400, 'MISSING_QUERY', 'Registration ID is required');
+    }
+    const qUpper = q.toUpperCase();
+    let userSnap = await firestore
+      .collection('users')
+      .where('registrationId', '==', qUpper)
+      .limit(1)
+      .get();
+
+    let userDoc: FirebaseFirestore.DocumentSnapshot | null = userSnap.empty ? null : userSnap.docs[0];
+    if (!userDoc) {
+      const byUid = await firestore.collection('users').doc(q).get();
+      if (byUid.exists) userDoc = byUid;
+    }
+    if (!userDoc || userDoc.data()?.isDeleted) {
+      throw new AppError(404, 'USER_NOT_FOUND', `No user found with ID "${q}"`);
+    }
+
+    const userData = serializeDoc<Record<string, unknown>>(userDoc)!;
+    const role = String(userData.role || 'worker');
+    const profileCol = role === 'employer' ? 'employerProfiles' : 'workerProfiles';
+    const profSnap = await firestore.collection(profileCol).doc(userDoc.id).get();
+    const profData = profSnap.exists ? serializeDoc<Record<string, unknown>>(profSnap) : {};
+
+    res.status(200).json({
+      success: true,
+      data: {
+        user: {
+          ...profData,
+          ...userData,
+          id: userDoc.id,
+        },
+      },
     });
   } catch (err) {
     next(err);
@@ -202,9 +261,11 @@ export const createUserByAdmin = async (
       pincode: location?.pincode || '600042',
     });
 
+    const registrationId = await generateUniqueRegistrationId(firestore, role);
     await firestore.collection('users').doc(fbUser.uid).set({
       uid: fbUser.uid,
       firebaseUid: fbUser.uid,
+      registrationId,
       fullName: name.trim(),
       name: name.trim(),
       email: normEmail,
@@ -1373,9 +1434,11 @@ export const createAdminUser = async (
       pincode: '600008',
     });
 
+    const registrationId = await generateUniqueRegistrationId(firestore, 'admin');
     await firestore.collection('users').doc(fbUser.uid).set({
       uid: fbUser.uid,
       firebaseUid: fbUser.uid,
+      registrationId,
       fullName: name.trim(),
       name: name.trim(),
       email: normEmail,

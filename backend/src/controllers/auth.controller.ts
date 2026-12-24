@@ -11,7 +11,7 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from '../utils/crypto';
-import { normalizeLocFields, serializeDoc } from '../utils/firestoreHelpers';
+import { normalizeLocFields, serializeDoc, generateUniqueRegistrationId } from '../utils/firestoreHelpers';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../services/email.service';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { env } from '../config/env';
@@ -112,9 +112,11 @@ export const register = async (req: Request, res: Response, next: NextFunction):
     const { location: normLoc, flat } = normalizeLocFields(location);
     const nowIso = new Date().toISOString();
 
+    const registrationId = await generateUniqueRegistrationId(firestore, role);
     const userDoc = {
       uid,
       firebaseUid: uid,
+      registrationId,
       fullName: name,
       name,
       email,

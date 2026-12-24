@@ -1,5 +1,24 @@
-import { DocumentSnapshot, Timestamp } from 'firebase-admin/firestore';
+import { DocumentSnapshot, Firestore, Timestamp } from 'firebase-admin/firestore';
+import crypto from 'crypto';
 import { LocationDTO } from '@workconnect/shared';
+
+export const generateUniqueRegistrationId = async (
+  db: Firestore,
+  role: string
+): Promise<string> => {
+  const prefix = role === 'employer' ? 'WC-E' : role === 'admin' ? 'WC-A' : 'WC-W';
+  for (let i = 0; i < 6; i++) {
+    const code = crypto.randomBytes(3).toString('hex').toUpperCase();
+    const candidate = `${prefix}-${code}`;
+    const existing = await db
+      .collection('users')
+      .where('registrationId', '==', candidate)
+      .limit(1)
+      .get();
+    if (existing.empty) return candidate;
+  }
+  return `${prefix}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+};
 
 export const toIso = (val: unknown): string | undefined => {
   if (!val) return undefined;

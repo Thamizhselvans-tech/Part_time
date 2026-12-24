@@ -16,6 +16,7 @@ router.get('/analytics', adminController.getAnalytics);
 
 // Users (Workers & Employers)
 router.get('/users', adminController.listUsers);
+router.get('/users/lookup', adminController.lookupUserByRegistrationId);
 router.post('/users', adminController.createUserByAdmin);
 router.patch('/users/:id', adminController.updateUserByAdmin);
 router.delete('/users/:id', adminController.deleteUserByAdmin);

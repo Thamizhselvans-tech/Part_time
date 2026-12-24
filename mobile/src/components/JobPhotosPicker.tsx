@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { api } from '../lib/api';
+import { getAccessToken, getApiBaseUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
 export interface JobImageItem {
@@ -43,6 +43,53 @@ export const JobPhotosPicker: React.FC<JobPhotosPickerProps> = ({
 }) => {
   const { colors } = useAuth();
   const [busy, setBusy] = useState(false);
+  const itemsRef = useRef<JobImageItem[]>(items);
+  itemsRef.current = items;
+
+  const commitItems = (next: JobImageItem[]) => {
+    itemsRef.current = next;
+    onChange(next);
+  };
+
+  const uploadWithFetch = async (uri: string): Promise<{
+    url: string;
+    key: string;
+    mimeType?: string;
+    sizeBytes?: number;
+  }> => {
+    const form = new FormData();
+    form.append('file', {
+      uri,
+      name: `job_${Date.now()}.jpg`,
+      type: 'image/jpeg',
+    } as unknown as Blob);
+    if (jobId) form.append('jobId', jobId);
+
+    const token = getAccessToken();
+    const res = await fetch(`${getApiBaseUrl()}/uploads/job-image`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error?.message || `Upload failed (${res.status})`);
+    }
+    return json.data;
+  };
+
+  const deleteRemoteKey = async (key?: string, url?: string) => {
+    if (!key) return;
+    const token = getAccessToken();
+    await fetch(`${getApiBaseUrl()}/uploads/job-image`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ key, url }),
+    }).catch(() => null);
+  };
 
   const processAndUpload = async (asset: ImagePicker.ImagePickerAsset, replaceIndex?: number) => {
     if (asset.width && asset.height && (asset.width < 200 || asset.height < 200)) {
@@ -50,30 +97,28 @@ export const JobPhotosPicker: React.FC<JobPhotosPickerProps> = ({
       return;
     }
 
+    const current = [...itemsRef.current];
     const tempUri = asset.uri;
-    const isFirst = items.length === 0 && replaceIndex === undefined;
+    const isFirst = current.length === 0 && replaceIndex === undefined;
     const pendingItem: JobImageItem = {
       url: tempUri,
       localUri: tempUri,
-      isCover: replaceIndex !== undefined ? items[replaceIndex]?.isCover : isFirst,
-      description: replaceIndex !== undefined ? items[replaceIndex]?.description : '',
+      isCover: replaceIndex !== undefined ? current[replaceIndex]?.isCover : isFirst,
+      description: replaceIndex !== undefined ? current[replaceIndex]?.description : '',
       width: asset.width,
       height: asset.height,
       status: 'uploading',
     };
 
-    const nextList = [...items];
-    const targetIdx = replaceIndex !== undefined ? replaceIndex : nextList.length;
+    const targetIdx = replaceIndex !== undefined ? replaceIndex : current.length;
     if (replaceIndex !== undefined) {
-      const oldItem = nextList[replaceIndex];
-      if (oldItem?.key) {
-        api.delete('/uploads/job-image', { data: { key: oldItem.key, url: oldItem.url } }).catch(() => null);
-      }
-      nextList[replaceIndex] = pendingItem;
+      const oldItem = current[replaceIndex];
+      if (oldItem?.key) void deleteRemoteKey(oldItem.key, oldItem.url);
+      current[replaceIndex] = pendingItem;
     } else {
-      nextList.push(pendingItem);
+      current.push(pendingItem);
     }
-    onChange(nextList);
+    commitItems(current);
 
     try {
       setBusy(true);
@@ -83,108 +128,148 @@ export const JobPhotosPicker: React.FC<JobPhotosPickerProps> = ({
         { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG }
       );
 
-      const form = new FormData();
-      form.append('file', {
-        uri: manipulated.uri,
-        name: `job_${Date.now()}.jpg`,
-        type: 'image/jpeg',
-      } as unknown as Blob);
-      if (jobId) form.append('jobId', jobId);
+      const uploaded = await uploadWithFetch(manipulated.uri);
+      const updated = [...itemsRef.current];
+      if (updated[targetIdx]) {
+        updated[targetIdx] = {
+          ...pendingItem,
+          url: uploaded.url,
+          key: uploaded.key,
+          width: manipulated.width,
+          height: manipulated.height,
+          mimeType: uploaded.mimeType || 'image/jpeg',
+          sizeBytes: uploaded.sizeBytes,
+          status: 'uploaded',
+        };
+        commitItems(updated);
+      }
+    } catch (err: unknown) {
+      const updated = [...itemsRef.current];
+      if (updated[targetIdx]) {
+        updated[targetIdx] = {
+          ...pendingItem,
+          status: 'error',
+          errorMsg: err instanceof Error ? err.message : 'Upload failed. Tap Retry.',
+        };
+        commitItems(updated);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      const res = await api.post('/uploads/job-image', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      const uploaded = res.data?.data as {
-        url: string;
-        key: string;
-        mimeType?: string;
-        sizeBytes?: number;
-      };
-
-      const updated = [...nextList];
-      updated[targetIdx] = {
-        ...pendingItem,
-        url: uploaded.url,
-        key: uploaded.key,
-        width: manipulated.width,
-        height: manipulated.height,
-        mimeType: uploaded.mimeType || 'image/jpeg',
-        sizeBytes: uploaded.sizeBytes,
-        status: 'uploaded',
-      };
-      onChange(updated);
-    } catch {
-      const updated = [...nextList];
-      updated[targetIdx] = {
-        ...pendingItem,
-        status: 'error',
-        errorMsg: 'Upload failed. Tap Retry.',
-      };
-      onChange(updated);
+  const retryUpload = async (idx: number) => {
+    const item = itemsRef.current[idx];
+    if (!item?.localUri) {
+      await pickFromGallery(idx);
+      return;
+    }
+    const updated = [...itemsRef.current];
+    updated[idx] = { ...item, status: 'uploading', errorMsg: undefined };
+    commitItems(updated);
+    try {
+      setBusy(true);
+      const manipulated = await ImageManipulator.manipulateAsync(
+        item.localUri,
+        item.width && item.width > 1280 ? [{ resize: { width: 1280 } }] : [],
+        { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG }
+      );
+      const uploaded = await uploadWithFetch(manipulated.uri);
+      const next = [...itemsRef.current];
+      if (next[idx]) {
+        next[idx] = {
+          ...item,
+          url: uploaded.url,
+          key: uploaded.key,
+          mimeType: uploaded.mimeType || 'image/jpeg',
+          sizeBytes: uploaded.sizeBytes,
+          status: 'uploaded',
+          errorMsg: undefined,
+        };
+        commitItems(next);
+      }
+    } catch (err: unknown) {
+      const next = [...itemsRef.current];
+      if (next[idx]) {
+        next[idx] = {
+          ...item,
+          status: 'error',
+          errorMsg: err instanceof Error ? err.message : 'Upload failed. Tap Retry.',
+        };
+        commitItems(next);
+      }
     } finally {
       setBusy(false);
     }
   };
 
   const pickFromGallery = async (replaceIndex?: number) => {
-    if (replaceIndex === undefined && items.length >= maxImages) {
+    if (replaceIndex === undefined && itemsRef.current.length >= maxImages) {
       Alert.alert('Limit Reached', `You can upload up to ${maxImages} job photos.`);
       return;
     }
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Required', 'Allow gallery access to choose job photos.');
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-      allowsMultipleSelection: replaceIndex === undefined,
-      selectionLimit: replaceIndex === undefined ? Math.max(1, maxImages - items.length) : 1,
-    });
-    if (result.canceled || !result.assets?.length) return;
-    for (const asset of result.assets.slice(0, maxImages - items.length + (replaceIndex !== undefined ? 1 : 0))) {
-      await processAndUpload(asset, replaceIndex);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Required', 'Allow gallery access in Settings to choose job photos.');
+        return;
+      }
+      const remaining = Math.max(1, maxImages - itemsRef.current.length);
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.85,
+        allowsMultipleSelection: replaceIndex === undefined,
+        selectionLimit: replaceIndex === undefined ? remaining : 1,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const toProcess =
+        replaceIndex !== undefined ? result.assets.slice(0, 1) : result.assets.slice(0, remaining);
+      for (const asset of toProcess) {
+        await processAndUpload(asset, replaceIndex);
+      }
+    } catch (err: unknown) {
+      Alert.alert('Gallery Error', err instanceof Error ? err.message : 'Could not open gallery');
     }
   };
 
   const captureFromCamera = async (replaceIndex?: number) => {
-    if (replaceIndex === undefined && items.length >= maxImages) {
+    if (replaceIndex === undefined && itemsRef.current.length >= maxImages) {
       Alert.alert('Limit Reached', `You can upload up to ${maxImages} job photos.`);
       return;
     }
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission Required', 'Allow camera access to capture workplace photos.');
-      return;
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Required', 'Allow camera access in Settings to capture workplace photos.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        quality: 0.85,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      await processAndUpload(result.assets[0], replaceIndex);
+    } catch (err: unknown) {
+      Alert.alert('Camera Error', err instanceof Error ? err.message : 'Could not open camera');
     }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets?.length) return;
-    await processAndUpload(result.assets[0], replaceIndex);
   };
 
   const removeItem = (idx: number) => {
-    const target = items[idx];
-    if (target?.key) {
-      api.delete('/uploads/job-image', { data: { key: target.key, url: target.url } }).catch(() => null);
-    }
-    const next = items.filter((_, i) => i !== idx);
+    const target = itemsRef.current[idx];
+    if (target?.key) void deleteRemoteKey(target.key, target.url);
+    const next = itemsRef.current.filter((_, i) => i !== idx);
     if (next.length > 0 && !next.some((x) => x.isCover)) {
       next[0] = { ...next[0], isCover: true };
     }
-    onChange(next);
+    commitItems(next);
   };
 
   const setCover = (idx: number) => {
-    onChange(items.map((it, i) => ({ ...it, isCover: i === idx })));
+    commitItems(itemsRef.current.map((it, i) => ({ ...it, isCover: i === idx })));
   };
 
   const updateDescription = (idx: number, description: string) => {
-    onChange(items.map((it, i) => (i === idx ? { ...it, description } : it)));
+    commitItems(itemsRef.current.map((it, i) => (i === idx ? { ...it, description } : it)));
   };
 
   return (
@@ -297,10 +382,12 @@ export const JobPhotosPicker: React.FC<JobPhotosPickerProps> = ({
 
               {item.status === 'error' ? (
                 <Pressable
-                  onPress={() => pickFromGallery(idx)}
+                  onPress={() => retryUpload(idx)}
                   style={{ marginTop: 6, backgroundColor: colors.error, borderRadius: 6, paddingVertical: 4, alignItems: 'center' }}
                 >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>Retry Upload</Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                    {item.errorMsg || 'Retry Upload'}
+                  </Text>
                 </Pressable>
               ) : null}
 

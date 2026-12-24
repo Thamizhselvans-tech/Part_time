@@ -20,7 +20,10 @@
         "backgroundColor": "#142B5E"
       },
       "permissions": [
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE"
       ],
       "blockedPermissions": [
         "ACCESS_COARSE_LOCATION",

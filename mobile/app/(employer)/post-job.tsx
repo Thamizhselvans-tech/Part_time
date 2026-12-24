@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { api } from '../../src/lib/api';
+import { api, extractApiError } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { TAMIL_NADU_DISTRICTS } from '../../src/constants/locations';
 import { AnimatedButton, AnimatedCard } from '../../src/components/MotionCards';
@@ -120,6 +120,18 @@ export default function PostJobScreen() {
   }, [editId]);
 
   const handlePublish = async () => {
+    if (title.trim().length < 3) {
+      setError('Please enter a job title (at least 3 characters).');
+      return;
+    }
+    if (description.trim().length < 10) {
+      setError('Please enter a job description (at least 10 characters).');
+      return;
+    }
+    if (!Number(salaryMin) || Number(salaryMin) <= 0) {
+      setError('Please enter a valid salary amount.');
+      return;
+    }
     if (imageItems.some((it) => it.status === 'uploading')) {
       setError('Please wait for image uploads to finish before publishing.');
       return;
@@ -134,10 +146,10 @@ export default function PostJobScreen() {
         ...uploadedItems.filter((it) => !it.isCover),
       ];
       const payload = {
-        title,
+        title: title.trim(),
         category,
         subcategory: subcategory || undefined,
-        description,
+        description: description.trim(),
         salary: { min: Number(salaryMin), currency: 'INR' },
         salaryType,
         jobType: 'part-time',
@@ -185,10 +197,7 @@ export default function PostJobScreen() {
         router.replace('/(employer)/jobs');
       }, 950);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Failed to save job';
-      setError(msg);
+      setError(extractApiError(err, 'Could not publish job'));
       setConnState('failure');
     } finally {
       setSubmitting(false);
@@ -436,6 +445,7 @@ export default function PostJobScreen() {
       <ConnectingOverlay
         visible={connState !== 'idle'}
         state={connState}
+        title={connState === 'failure' ? 'Could Not Publish Job' : undefined}
         errorMessage={error}
         onBack={() => setConnState('idle')}
         onRetry={handlePublish}
