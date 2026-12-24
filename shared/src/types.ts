@@ -118,6 +118,16 @@ export interface JobDTO {
   deadline: string;
   status: JobStatus;
   images: string[];
+  imageItems?: Array<{
+    url: string;
+    key?: string;
+    isCover?: boolean;
+    description?: string;
+    width?: number;
+    height?: number;
+    mimeType?: string;
+    sizeBytes?: number;
+  }>;
   schemaVersion?: number;
   createdAt: string;
   updatedAt: string;

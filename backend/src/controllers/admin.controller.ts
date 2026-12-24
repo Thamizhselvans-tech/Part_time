@@ -7,6 +7,7 @@ import { comparePassword, hashPassword } from '../utils/crypto';
 import { normalizeLocFields, serializeDoc, toIso } from '../utils/firestoreHelpers';
 import { buildPaginatedResult } from '../utils/pagination';
 import { createAndDispatchNotification } from '../services/notification.service';
+import { deleteStorageObject } from '../services/storage.service';
 
 const logAdminAction = async (params: {
   adminId: string;
@@ -587,6 +588,57 @@ export const deleteJobByAdmin = async (
     });
 
     res.status(200).json({ success: true, message: 'Job deleted' });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const removeJobImageByAdmin = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const jobRef = firestore.collection('jobs').doc(String(req.params.id));
+    const snap = await jobRef.get();
+    if (!snap.exists) {
+      throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
+    }
+    const imageUrl = String(req.body?.imageUrl || req.query?.imageUrl || '').trim();
+    if (!imageUrl) {
+      throw new AppError(400, 'MISSING_IMAGE_URL', 'imageUrl is required');
+    }
+    const data = snap.data()!;
+    const currentImages = Array.isArray(data.images) ? (data.images as string[]) : [];
+    const currentItems = Array.isArray(data.imageItems)
+      ? (data.imageItems as Array<Record<string, unknown>>)
+      : [];
+
+    const removedItem = currentItems.find((it) => String(it.url || '') === imageUrl);
+    const nextImages = currentImages.filter((u) => u !== imageUrl);
+    const nextItems = currentItems.filter((it) => String(it.url || '') !== imageUrl);
+
+    await jobRef.update({
+      images: nextImages,
+      imageItems: nextItems,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (removedItem?.key) {
+      await deleteStorageObject(String(removedItem.key));
+    }
+
+    await logAdminAction({
+      adminId: req.user!.uid,
+      action: 'REMOVE_JOB_IMAGE',
+      module: 'jobs',
+      targetId: jobRef.id,
+      targetType: 'job',
+      previousValues: { imageUrl },
+      updatedValues: { remainingCount: nextImages.length },
+    });
+
+    res.status(200).json({ success: true, data: { images: nextImages, imageItems: nextItems } });
   } catch (err) {
     next(err);
   }

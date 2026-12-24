@@ -33,6 +33,12 @@ router.post(
   upload.single('file'),
   uploadController.uploadJobImage
 );
+router.delete(
+  '/job-image',
+  authenticate,
+  authorizeRoles('employer', 'admin'),
+  uploadController.deleteJobImage
+);
 
 router.get('/files/:folder/:filename', optionalAuth, uploadController.serveLocalFile);
 

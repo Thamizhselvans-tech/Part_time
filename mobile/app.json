@@ -38,7 +38,14 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow WorkConnect to access your photos to upload job workplace images.",
+          "cameraPermission": "Allow WorkConnect to use your camera to capture job workplace photos."
+        }
+      ]
     ],
     "extra": {
       "router": {

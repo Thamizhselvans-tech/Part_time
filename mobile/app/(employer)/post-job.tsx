@@ -7,6 +7,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { TAMIL_NADU_DISTRICTS } from '../../src/constants/locations';
 import { AnimatedButton, AnimatedCard } from '../../src/components/MotionCards';
 import { ConnectingOverlay, ConnectionAnimState } from '../../src/components/ConnectingOverlay';
+import { JobImageItem, JobPhotosPicker } from '../../src/components/JobPhotosPicker';
 
 const FALLBACK_CATEGORIES = [
   'Catering',
@@ -53,6 +54,7 @@ export default function PostJobScreen() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [connState, setConnState] = useState<ConnectionAnimState>('idle');
+  const [imageItems, setImageItems] = useState<JobImageItem[]>([]);
 
   const districts = Object.keys(TAMIL_NADU_DISTRICTS);
   const taluks = TAMIL_NADU_DISTRICTS[district] || [district];
@@ -106,15 +108,31 @@ export default function PostJobScreen() {
         if (loc.taluk) setTaluk(loc.taluk);
         if (loc.area) setArea(loc.area);
         if (loc.pincode) setPincode(loc.pincode);
+        const existingItems = Array.isArray(j.imageItems) ? (j.imageItems as JobImageItem[]) : [];
+        const existingUrls = Array.isArray(j.images) ? (j.images as string[]) : [];
+        if (existingItems.length > 0) {
+          setImageItems(existingItems.map((it) => ({ ...it, status: 'uploaded' })));
+        } else if (existingUrls.length > 0) {
+          setImageItems(existingUrls.map((u, idx) => ({ url: u, isCover: idx === 0, status: 'uploaded' })));
+        }
       })
       .catch(() => null);
   }, [editId]);
 
   const handlePublish = async () => {
+    if (imageItems.some((it) => it.status === 'uploading')) {
+      setError('Please wait for image uploads to finish before publishing.');
+      return;
+    }
     setError('');
     setSubmitting(true);
     setConnState('connecting');
     try {
+      const uploadedItems = imageItems.filter((it) => it.status !== 'error' && it.url);
+      const coverFirst = [
+        ...uploadedItems.filter((it) => it.isCover),
+        ...uploadedItems.filter((it) => !it.isCover),
+      ];
       const payload = {
         title,
         category,
@@ -130,6 +148,17 @@ export default function PostJobScreen() {
         startTime: startTime || undefined,
         endTime: endTime || undefined,
         matchingMode,
+        images: coverFirst.map((it) => it.url),
+        imageItems: coverFirst.map((it) => ({
+          url: it.url,
+          key: it.key,
+          isCover: Boolean(it.isCover),
+          description: it.description || '',
+          width: it.width,
+          height: it.height,
+          mimeType: it.mimeType,
+          sizeBytes: it.sizeBytes,
+        })),
         location: {
           country: 'India',
           state: user?.location?.state || 'Tamil Nadu',
@@ -388,6 +417,13 @@ export default function PostJobScreen() {
                 </Pressable>
               ))}
             </View>
+
+            <JobPhotosPicker
+              items={imageItems}
+              onChange={setImageItems}
+              maxImages={5}
+              jobId={editId}
+            />
 
             <AnimatedButton
               title={submitting ? 'Saving...' : editId ? 'Update Job' : 'Publish Job'}

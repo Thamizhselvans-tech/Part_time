@@ -412,6 +412,19 @@ export const AdminPortal: React.FC = () => {
     loadAll();
   };
 
+  const handleRemoveJobImage = async (jobId: string, imageUrl: string) => {
+    setConfirmState({
+      open: true,
+      title: 'Remove Job Photo',
+      message: 'Remove this inappropriate or unwanted job photo from the listing?',
+      action: async () => {
+        await api.delete(`/admin/jobs/${jobId}/images`, { data: { imageUrl } });
+        showToast('Job photo removed');
+        loadAll();
+      },
+    });
+  };
+
   const handleDeleteCategory = (id: string, name: string) => {
     setConfirmState({
       open: true,
@@ -870,11 +883,16 @@ export const AdminPortal: React.FC = () => {
                     <EmptyState title="No jobs" description="No job postings found." />
                   ) : (
                     <div className="space-y-3">
-                      {filterBySearch(jobs).map((j) => (
-                        <div key={String(j.id)} className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3 text-sm">
+                      {filterBySearch(jobs).map((j) => {
+                        const jobImages = Array.isArray(j.images) ? (j.images as string[]).filter(Boolean) : [];
+                        return (
+                        <div key={String(j.id)} className="border-b border-slate-100 dark:border-slate-800 pb-3 text-sm space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
                           <div>
                             <p className="font-semibold">{String(j.title)}</p>
-                            <p className="text-xs text-slate-500">{String(j.category)} · {String(j.status)}</p>
+                            <p className="text-xs text-slate-500">
+                              {String(j.category)} · {String(j.status)} · {jobImages.length} photo{jobImages.length === 1 ? '' : 's'}
+                            </p>
                           </div>
                           <div className="flex gap-2">
                             <button
@@ -905,7 +923,27 @@ export const AdminPortal: React.FC = () => {
                             </button>
                           </div>
                         </div>
-                      ))}
+                        {jobImages.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {jobImages.map((imgUrl, idx) => (
+                              <div key={`${imgUrl}-${idx}`} className="relative group rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700">
+                                <a href={imgUrl} target="_blank" rel="noreferrer">
+                                  <img src={imgUrl} alt={`Job ${idx + 1}`} className="h-16 w-24 object-cover" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveJobImage(String(j.id), imgUrl)}
+                                  className="absolute bottom-1 right-1 rounded bg-[#DC2626]/90 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

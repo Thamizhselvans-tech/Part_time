@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env';
+import { firebaseStorage } from '../config/firebase';
 import { AppError } from '../utils/AppError';
 
 if (env.cloudinary.isConfigured) {
@@ -29,8 +30,9 @@ const sanitizeFilename = (originalName: string): string => {
 export const uploadBuffer = async (
   buffer: Buffer,
   originalName: string,
-  folder: 'profiles' | 'resumes' | 'jobs',
-  resourceType: 'image' | 'raw'
+  folder: 'profiles' | 'resumes' | 'jobs' | string,
+  resourceType: 'image' | 'raw',
+  contentType?: string
 ): Promise<UploadResult> => {
   if (env.cloudinary.isConfigured) {
     return new Promise<UploadResult>((resolve, reject) => {
@@ -56,22 +58,67 @@ export const uploadBuffer = async (
     });
   }
 
-  if (env.isProd) {
-    throw new AppError(500, 'STORAGE_NOT_CONFIGURED', 'Cloudinary credentials are missing');
+  // Use Firebase Storage in production (or when emulator/storage bucket is available)
+  if (env.isProd || process.env.FIREBASE_STORAGE_BUCKET) {
+    try {
+      const bucket = firebaseStorage.bucket();
+      const filename = sanitizeFilename(originalName);
+      const objectPath = `${folder}/${filename}`.replace(/\/+/g, '/');
+      const token = crypto.randomBytes(16).toString('hex');
+      const file = bucket.file(objectPath);
+      await file.save(buffer, {
+        metadata: {
+          contentType: contentType || (resourceType === 'image' ? 'image/jpeg' : 'application/octet-stream'),
+          metadata: {
+            firebaseStorageDownloadTokens: token,
+          },
+        },
+      });
+      const url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(
+        objectPath
+      )}?alt=media&token=${token}`;
+      return { url, key: objectPath };
+    } catch {
+      throw new AppError(502, 'UPLOAD_FAILED', 'Firebase Storage upload failed');
+    }
   }
 
   // Development/test local disk fallback
-  const targetDir = path.join(LOCAL_UPLOADS_DIR, folder);
+  const safeBaseFolder = ['profiles', 'resumes', 'jobs'].includes(folder.split('/')[0])
+    ? folder.split('/')[0]
+    : 'jobs';
+  const targetDir = path.join(LOCAL_UPLOADS_DIR, safeBaseFolder);
   await fs.promises.mkdir(targetDir, { recursive: true });
   const filename = sanitizeFilename(originalName);
   const fullPath = path.join(targetDir, filename);
   await fs.promises.writeFile(fullPath, buffer);
 
-  const key = `${folder}/${filename}`;
+  const key = `${safeBaseFolder}/${filename}`;
   return {
     url: `${env.apiBaseUrl}/api/v1/uploads/files/${key}`,
     key,
   };
+};
+
+export const deleteStorageObject = async (key: string): Promise<void> => {
+  if (!key) return;
+  if (env.cloudinary.isConfigured) {
+    await cloudinary.uploader.destroy(key).catch(() => null);
+    return;
+  }
+  if (env.isProd || process.env.FIREBASE_STORAGE_BUCKET) {
+    try {
+      await firebaseStorage.bucket().file(key).delete({ ignoreNotFound: true });
+    } catch {
+      // ignore missing/transient deletion error
+    }
+    return;
+  }
+  const parts = key.split('/');
+  if (parts.length >= 2) {
+    const p = getLocalUploadPath(parts[0], parts[parts.length - 1]);
+    await fs.promises.unlink(p).catch(() => null);
+  }
 };
 
 export const getLocalUploadPath = (folder: string, filename: string): string => {

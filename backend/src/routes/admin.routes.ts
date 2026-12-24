@@ -35,6 +35,7 @@ router.patch('/workers/:id/verify', adminController.verifyWorkerProfile);
 // Jobs
 router.get('/jobs', adminController.listJobs);
 router.patch('/jobs/:id', adminController.updateJobByAdmin);
+router.delete('/jobs/:id/images', adminController.removeJobImageByAdmin);
 router.delete('/jobs/:id', adminController.deleteJobByAdmin);
 router.patch('/jobs/:id/status', validate(adminRemoveJobSchema), adminController.updateJobStatus);
 

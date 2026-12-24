@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Dimensions, Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { api } from '../../src/lib/api';
@@ -19,6 +19,7 @@ export default function JobDetailsMobileScreen() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [connState, setConnState] = useState<ConnectionAnimState>('idle');
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -72,6 +73,8 @@ export default function JobDetailsMobileScreen() {
   const employerObj = job.employerId as { id?: string; name?: string } | string;
   const employerId = typeof employerObj === 'object' ? employerObj?.id : String(employerObj || '');
   const isVerifiedWorker = verificationStatus === 'verified';
+  const galleryImages = Array.isArray(job.images) ? (job.images as string[]).filter(Boolean) : [];
+  const imageWidth = Dimensions.get('window').width - 64;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
@@ -80,6 +83,30 @@ export default function JobDetailsMobileScreen() {
         <View style={{ height: 12 }} />
 
         <AnimatedCard>
+          {galleryImages.length > 0 && (
+            <View style={{ marginBottom: 12 }}>
+              <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
+                {galleryImages.map((imgUrl, idx) => (
+                  <Pressable key={`${imgUrl}-${idx}`} onPress={() => setPreviewUri(imgUrl)}>
+                    <Image
+                      source={{ uri: imgUrl }}
+                      style={{
+                        width: imageWidth,
+                        height: 200,
+                        borderRadius: 12,
+                        marginRight: 8,
+                        backgroundColor: '#E2E8F0',
+                      }}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>
+                {galleryImages.length} photo{galleryImages.length > 1 ? 's' : ''} · Swipe or tap to view full size
+              </Text>
+            </View>
+          )}
           <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
             {String(job.category)} · {String(job.matchingMode || 'area').toUpperCase()} MATCH
           </Text>
@@ -146,6 +173,17 @@ export default function JobDetailsMobileScreen() {
         onBack={() => setConnState('idle')}
         onRetry={handleApply}
       />
+      <Modal visible={Boolean(previewUri)} transparent animationType="fade" onRequestClose={() => setPreviewUri(null)}>
+        <Pressable
+          onPress={() => setPreviewUri(null)}
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center', padding: 16 }}
+        >
+          {previewUri ? (
+            <Image source={{ uri: previewUri }} style={{ width: '100%', height: '75%' }} resizeMode="contain" />
+          ) : null}
+          <Text style={{ color: '#FFFFFF', marginTop: 14, fontWeight: '700' }}>Tap anywhere to close</Text>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -324,16 +324,34 @@ export default function WorkerJobsScreen() {
             const accWorkers = Number(j.acceptedWorkers || 0);
             const slotsLeft = Math.max(0, reqWorkers - accWorkers);
             const isSaved = savedIds.has(jId);
+            const coverImg = Array.isArray(j.images) && j.images.length > 0 ? String(j.images[0]) : '';
+            const employerObj = j.employerId as { businessName?: string; name?: string } | undefined;
+            const businessName =
+              typeof employerObj === 'object' ? employerObj?.businessName || employerObj?.name : '';
             return (
               <AnimatedCard key={jId}>
+                {coverImg ? (
+                  <Image
+                    source={{ uri: coverImg }}
+                    style={{ width: '100%', height: 150, borderRadius: 12, marginBottom: 10, backgroundColor: '#E2E8F0' }}
+                    resizeMode="cover"
+                  />
+                ) : null}
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
-                      {String(j.category || 'General')} · {String(j.matchingMode || 'area').toUpperCase()} MATCH
+                      {String(j.category || 'General')}
+                      {j.subcategory ? ` · ${String(j.subcategory)}` : ''}
+                      {j.employmentType ? ` · ${String(j.employmentType).toUpperCase()}` : ''}
                     </Text>
                     <Text style={{ fontSize: 16, fontWeight: '700', color: colors.text, marginTop: 2 }}>
                       {String(j.title)}
                     </Text>
+                    {businessName ? (
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.secondary, marginTop: 2 }}>
+                        {businessName}
+                      </Text>
+                    ) : null}
                   </View>
                   <Pressable onPress={() => toggleSave(jId)} accessibilityLabel="Save job">
                     <Ionicons

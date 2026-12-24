@@ -196,6 +196,21 @@ export const createJobSchema = z.object({
   deadline: z.coerce.date(),
   status: z.enum(['draft', 'open', 'active']).default('open'),
   images: z.array(z.string().trim().max(500)).max(5).default([]),
+  imageItems: z
+    .array(
+      z.object({
+        url: z.string().trim().max(1000),
+        key: z.string().trim().max(500).optional(),
+        isCover: z.boolean().optional(),
+        description: z.string().trim().max(250).optional(),
+        width: z.number().int().positive().optional(),
+        height: z.number().int().positive().optional(),
+        mimeType: z.string().trim().max(60).optional(),
+        sizeBytes: z.number().int().nonnegative().optional(),
+      })
+    )
+    .max(5)
+    .optional(),
   schemaVersion: z.number().int().min(1).optional(),
 });
 

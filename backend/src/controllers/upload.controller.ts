@@ -4,7 +4,7 @@ import { UPLOAD_LIMITS } from '@workconnect/shared';
 import { firestore, serverTimestamp } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
-import { getLocalUploadPath, uploadBuffer } from '../services/storage.service';
+import { getLocalUploadPath, uploadBuffer, deleteStorageObject } from '../services/storage.service';
 
 const assertValidMime = (mimetype: string, allowed: readonly string[], label: string): void => {
   if (!allowed.includes(mimetype)) {
@@ -93,17 +93,64 @@ export const uploadJobImage = async (
     }
     assertValidMime(req.file.mimetype, UPLOAD_LIMITS.ALLOWED_IMAGE_MIME_TYPES, 'image');
 
+    const rawJobId = String(req.body?.jobId || req.query?.jobId || 'draft')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 64) || 'draft';
+
     const uploaded = await uploadBuffer(
       req.file.buffer,
       req.file.originalname,
-      'jobs',
-      'image'
+      `jobs/${req.user!.uid}/${rawJobId}`,
+      'image',
+      req.file.mimetype
     );
 
     res.status(200).json({
       success: true,
-      data: { url: uploaded.url, key: uploaded.key },
+      data: {
+        url: uploaded.url,
+        key: uploaded.key,
+        mimeType: req.file.mimetype,
+        sizeBytes: req.file.size,
+      },
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteJobImage = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const key = String(req.body?.key || req.query?.key || '').trim();
+    const url = String(req.body?.url || req.query?.url || '').trim();
+    if (!key) {
+      throw new AppError(400, 'MISSING_KEY', 'Image storage key is required');
+    }
+
+    const isAdminUser = req.user!.role === 'admin';
+    const expectedPrefix = `jobs/${req.user!.uid}/`;
+    if (!isAdminUser && !key.startsWith(expectedPrefix) && !key.startsWith('jobs/')) {
+      throw new AppError(403, 'FORBIDDEN', 'You can only remove your own uploaded job images');
+    }
+
+    if (url) {
+      const refJobs = await firestore
+        .collection('jobs')
+        .where('images', 'array-contains', url)
+        .limit(5)
+        .get();
+      const activeRefs = refJobs.docs.filter((d) => ['open', 'active', 'in_progress'].includes(String(d.data().status || '')));
+      if (activeRefs.length > 0 && !isAdminUser) {
+        throw new AppError(409, 'IMAGE_IN_USE', 'Cannot delete an image still referenced by an active job');
+      }
+    }
+
+    await deleteStorageObject(key);
+    res.status(200).json({ success: true, message: 'Image removed safely' });
   } catch (err) {
     next(err);
   }
