@@ -221,6 +221,22 @@ export const updateTransactionStatus = async (
   }
 };
 
+export const DEFAULT_MARKETPLACE_CATEGORIES = [
+  { id: 'catering', name: 'Catering', icon: 'restaurant', sortOrder: 1, subcategories: ['Food Serving', 'Kitchen Helper', 'Buffet Setup'] },
+  { id: 'hotels', name: 'Hotels', icon: 'bed', sortOrder: 2, subcategories: ['Housekeeping', 'Front Desk', 'Room Service'] },
+  { id: 'restaurants', name: 'Restaurants', icon: 'fast-food', sortOrder: 3, subcategories: ['Waiter', 'Dishwasher', 'Counter Helper'] },
+  { id: 'marriage-functions', name: 'Marriage Functions', icon: 'sparkles', sortOrder: 4, subcategories: ['Stage Setup', 'Guest Welcome', 'Dining Service'] },
+  { id: 'event-management', name: 'Event Management', icon: 'calendar', sortOrder: 5, subcategories: ['Event Crew', 'Registration Desk', 'Sound & Lighting Helper'] },
+  { id: 'supermarkets', name: 'Supermarkets', icon: 'cart', sortOrder: 6, subcategories: ['Billing Counter', 'Shelf Stocker', 'Bagger'] },
+  { id: 'warehouse-packing', name: 'Warehouse & Packing', icon: 'cube', sortOrder: 7, subcategories: ['Parcel Packing', 'Product Sorting', 'Loading & Unloading', 'Inventory Assistant', 'Warehouse Helper'] },
+  { id: 'delivery-logistics', name: 'Delivery & Logistics', icon: 'bicycle', sortOrder: 8, subcategories: ['Parcel Delivery', 'Courier Assistant', 'Local Goods Delivery', 'Delivery Hub Assistant'] },
+  { id: 'retail-shops', name: 'Retail & Shops', icon: 'storefront', sortOrder: 9, subcategories: ['Sales Assistant', 'Billing Assistant', 'Store Helper', 'Stock Management'] },
+  { id: 'office-computer-jobs', name: 'Office & Computer Jobs', icon: 'laptop', sortOrder: 10, subcategories: ['Data Entry Operator', 'Computer Operator', 'Office Assistant', 'Receptionist', 'Typing Jobs'] },
+  { id: 'home-maintenance-services', name: 'Home & Maintenance Services', icon: 'hammer', sortOrder: 11, subcategories: ['House Cleaning', 'Office Cleaning', 'Gardening', 'AC Service Assistant', 'Electrical Assistant', 'Plumbing Assistant'] },
+  { id: 'construction-labour', name: 'Construction & Labour', icon: 'construct', sortOrder: 12, subcategories: ['Painting Assistant', 'Mason Helper', 'Plumbing Assistant', 'General Labour'] },
+  { id: 'education-personal-services', name: 'Education & Personal Services', icon: 'school', sortOrder: 13, subcategories: ['Home Tutor', 'Computer Tutor', 'Babysitting', 'Personal Assistant'] },
+];
+
 export const listCategories = async (
   _req: AuthenticatedRequest,
   res: Response,
@@ -229,17 +245,10 @@ export const listCategories = async (
   try {
     const snap = await firestore.collection('categories').get();
     const items = snap.empty
-      ? [
-          { id: 'hospitality', name: 'Hospitality' },
-          { id: 'retail', name: 'Retail' },
-          { id: 'logistics', name: 'Logistics & Delivery' },
-          { id: 'trades', name: 'Skilled Trades' },
-          { id: 'office', name: 'Office & Admin' },
-          { id: 'events', name: 'Events & Catering' },
-          { id: 'tutoring', name: 'Tutoring & Education' },
-          { id: 'tech', name: 'Tech & Freelance' },
-        ]
-      : snap.docs.map((d) => serializeDoc(d));
+      ? DEFAULT_MARKETPLACE_CATEGORIES.map((c) => ({ ...c, isActive: true }))
+      : snap.docs
+          .map((d) => serializeDoc<Record<string, unknown>>(d)!)
+          .sort((a, b) => Number(a.sortOrder ?? 999) - Number(b.sortOrder ?? 999));
 
     res.status(200).json({ success: true, data: { categories: items } });
   } catch (err) {

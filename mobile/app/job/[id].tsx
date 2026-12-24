@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { AnimatedButton, AnimatedCard, SkeletonCard } from '../../src/components/MotionCards';
+import { ConnectingOverlay, ConnectionAnimState } from '../../src/components/ConnectingOverlay';
 
 export default function JobDetailsMobileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -17,6 +18,7 @@ export default function JobDetailsMobileScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [connState, setConnState] = useState<ConnectionAnimState>('idle');
 
   useEffect(() => {
     Promise.all([
@@ -36,14 +38,19 @@ export default function JobDetailsMobileScreen() {
     setMsg('');
     setError('');
     setSubmitting(true);
+    setConnState('connecting');
     try {
+      setConnState('synchronizing');
       await api.post(`/applications/jobs/${id}`, { coverMessage });
       setMsg('Application submitted! Track it in Applications.');
+      setConnState('success');
+      setTimeout(() => setConnState('idle'), 1100);
     } catch (err: unknown) {
       const m =
         (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
           ?.message || 'Could not apply';
       setError(m);
+      setConnState('failure');
     } finally {
       setSubmitting(false);
     }
@@ -132,6 +139,13 @@ export default function JobDetailsMobileScreen() {
           />
         </AnimatedCard>
       </ScrollView>
+      <ConnectingOverlay
+        visible={connState !== 'idle'}
+        state={connState}
+        errorMessage={error}
+        onBack={() => setConnState('idle')}
+        onRetry={handleApply}
+      />
     </SafeAreaView>
   );
 }

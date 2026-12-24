@@ -6,14 +6,26 @@ import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { TAMIL_NADU_DISTRICTS } from '../../src/constants/locations';
 import { AnimatedButton, AnimatedCard } from '../../src/components/MotionCards';
+import { ConnectingOverlay, ConnectionAnimState } from '../../src/components/ConnectingOverlay';
 
-const JOB_CATEGORIES = [
-  'Hospitality',
-  'Retail',
-  'Logistics & Delivery',
-  'Skilled Trades',
-  'Office & Admin',
-  'Events & Catering',
+const FALLBACK_CATEGORIES = [
+  'Catering',
+  'Hotels',
+  'Restaurants',
+  'Marriage Functions',
+  'Event Management',
+  'Supermarkets',
+  'Warehouse & Packing',
+  'Delivery & Logistics',
+  'Retail & Shops',
+  'Office & Computer Jobs',
+];
+const EMPLOYMENT_TYPES: Array<{ key: 'daily' | 'part-time' | 'temporary' | 'event-based' | 'project-based'; label: string }> = [
+  { key: 'daily', label: 'Daily' },
+  { key: 'part-time', label: 'Part-Time' },
+  { key: 'temporary', label: 'Temporary' },
+  { key: 'event-based', label: 'Event' },
+  { key: 'project-based', label: 'Project' },
 ];
 
 export default function PostJobScreen() {
@@ -21,8 +33,11 @@ export default function PostJobScreen() {
   const { user, colors, t } = useAuth();
   const router = useRouter();
 
+  const [dynamicCategories, setDynamicCategories] = useState<Array<{ name: string; subcategories?: string[] }>>([]);
   const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('Hospitality');
+  const [category, setCategory] = useState('Catering');
+  const [subcategory, setSubcategory] = useState('');
+  const [employmentType, setEmploymentType] = useState<'daily' | 'part-time' | 'temporary' | 'event-based' | 'project-based'>('part-time');
   const [description, setDescription] = useState('');
   const [salaryMin, setSalaryMin] = useState('750');
   const [salaryType, setSalaryType] = useState<'daily' | 'monthly' | 'hourly'>('daily');
@@ -37,9 +52,27 @@ export default function PostJobScreen() {
   const [pincode, setPincode] = useState(user?.location?.pincode || '');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [connState, setConnState] = useState<ConnectionAnimState>('idle');
 
   const districts = Object.keys(TAMIL_NADU_DISTRICTS);
   const taluks = TAMIL_NADU_DISTRICTS[district] || [district];
+  const categoryNames = dynamicCategories.length > 0 ? dynamicCategories.map((c) => c.name) : FALLBACK_CATEGORIES;
+  const activeCatObj = dynamicCategories.find((c) => c.name === category);
+  const subcategories = activeCatObj?.subcategories || [];
+
+  useEffect(() => {
+    api
+      .get('/categories')
+      .then((res) => {
+        const list = (res.data?.data?.categories || []) as Array<{ name: string; subcategories?: string[]; isActive?: boolean }>;
+        const activeList = list.filter((c) => c.isActive !== false && c.name);
+        if (activeList.length > 0) {
+          setDynamicCategories(activeList);
+          if (!editId) setCategory(activeList[0].name);
+        }
+      })
+      .catch(() => null);
+  }, [editId]);
 
   useEffect(() => {
     if (!editId) return;
@@ -80,14 +113,17 @@ export default function PostJobScreen() {
   const handlePublish = async () => {
     setError('');
     setSubmitting(true);
+    setConnState('connecting');
     try {
       const payload = {
         title,
         category,
+        subcategory: subcategory || undefined,
         description,
         salary: { min: Number(salaryMin), currency: 'INR' },
         salaryType,
         jobType: 'part-time',
+        employmentType,
         vacancies: Number(requiredWorkers) || 1,
         requiredWorkers: Number(requiredWorkers) || 1,
         jobDate: jobDate || undefined,
@@ -108,17 +144,23 @@ export default function PostJobScreen() {
         status: 'open',
       };
 
+      setConnState('synchronizing');
       if (editId) {
         await api.patch(`/jobs/${editId}`, payload);
       } else {
         await api.post('/jobs', payload);
       }
-      router.replace('/(employer)/jobs');
+      setConnState('success');
+      setTimeout(() => {
+        setConnState('idle');
+        router.replace('/(employer)/jobs');
+      }, 950);
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
           ?.message || 'Failed to save job';
       setError(msg);
+      setConnState('failure');
     } finally {
       setSubmitting(false);
     }
@@ -151,10 +193,13 @@ export default function PostJobScreen() {
               CATEGORY
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {JOB_CATEGORIES.map((c) => (
+              {categoryNames.map((c) => (
                 <Pressable
                   key={c}
-                  onPress={() => setCategory(c)}
+                  onPress={() => {
+                    setCategory(c);
+                    setSubcategory('');
+                  }}
                   style={{
                     paddingHorizontal: 12,
                     paddingVertical: 7,
@@ -167,6 +212,60 @@ export default function PostJobScreen() {
                 >
                   <Text style={{ fontSize: 12, fontWeight: '600', color: category === c ? '#FFF' : colors.text }}>
                     {c}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {subcategories.length > 0 && (
+              <>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, marginBottom: 6 }}>
+                  SUBCATEGORY
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+                  {subcategories.map((sub) => (
+                    <Pressable
+                      key={sub}
+                      onPress={() => setSubcategory(subcategory === sub ? '' : sub)}
+                      style={{
+                        paddingHorizontal: 11,
+                        paddingVertical: 6,
+                        borderRadius: 14,
+                        marginRight: 8,
+                        backgroundColor: subcategory === sub ? '#142B5E' : colors.background,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: subcategory === sub ? '#FFF' : colors.text }}>
+                        {sub}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </>
+            )}
+
+            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted, marginBottom: 6 }}>
+              EMPLOYMENT TYPE
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+              {EMPLOYMENT_TYPES.map((et) => (
+                <Pressable
+                  key={et.key}
+                  onPress={() => setEmploymentType(et.key)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 16,
+                    marginRight: 8,
+                    backgroundColor: employmentType === et.key ? colors.primary : colors.background,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: employmentType === et.key ? '#FFF' : colors.text }}>
+                    {et.label}
                   </Text>
                 </Pressable>
               ))}
@@ -298,6 +397,13 @@ export default function PostJobScreen() {
           </AnimatedCard>
         </ScrollView>
       </KeyboardAvoidingView>
+      <ConnectingOverlay
+        visible={connState !== 'idle'}
+        state={connState}
+        errorMessage={error}
+        onBack={() => setConnState('idle')}
+        onRetry={handlePublish}
+      />
     </SafeAreaView>
   );
 }

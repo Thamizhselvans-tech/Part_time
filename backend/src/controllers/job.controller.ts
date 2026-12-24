@@ -5,6 +5,7 @@ import { AuthenticatedRequest } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
 import { normalizeLocFields, serializeDoc, toIso } from '../utils/firestoreHelpers';
 import { buildPaginatedResult } from '../utils/pagination';
+import { createAndDispatchNotification } from '../services/notification.service';
 
 const ACTIVE_JOB_STATUSES = ['open', 'active'];
 
@@ -54,6 +55,8 @@ export const createJob = async (
       vacancies: requiredWorkers,
       acceptedWorkers: 0,
       matchingMode: data.matchingMode || 'area',
+      employmentType: data.employmentType || 'part-time',
+      schemaVersion: 2,
       location: normLoc,
       ...flat,
       status,
@@ -62,6 +65,50 @@ export const createJob = async (
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (status === 'open') {
+      // Smart matching notification (non-blocking, deduplicated per jobId + workerId)
+      void (async () => {
+        try {
+          const workersSnap = await firestore
+            .collection('workerProfiles')
+            .where('verificationStatus', '==', 'verified')
+            .where('isAvailable', '==', true)
+            .limit(100)
+            .get();
+          const jobCatLower = String(data.category || '').trim().toLowerCase();
+          const mode = (data.matchingMode || 'area') as 'area' | 'pincode' | 'taluk' | 'district';
+          const matchesLoc = (w: Record<string, unknown>) => {
+            if (mode === 'pincode' && flat.pincode) return String(w.pincode || '') === String(flat.pincode);
+            if (mode === 'area' && flat.areaLower) return String(w.areaLower || '') === String(flat.areaLower);
+            if (mode === 'taluk' && flat.talukLower) return String(w.talukLower || '') === String(flat.talukLower);
+            if (flat.districtLower) return String(w.districtLower || '') === String(flat.districtLower);
+            return false;
+          };
+
+          for (const wDoc of workersSnap.docs) {
+            const w = wDoc.data();
+            if (!matchesLoc(w)) continue;
+            const wCats = Array.isArray(w.jobCategories) ? w.jobCategories.map((c: unknown) => String(c).toLowerCase()) : [];
+            if (wCats.length > 0 && !wCats.some((c: string) => c === jobCatLower || jobCatLower.includes(c))) {
+              continue;
+            }
+            const notifId = `job_match_${ref.id}_${wDoc.id}`;
+            const existing = await firestore.collection('notifications').doc(notifId).get();
+            if (existing.exists) continue;
+            await createAndDispatchNotification({
+              userId: wDoc.id,
+              title: `New ${data.category} Job: ${data.title}`,
+              message: `${data.title} in ${normLoc.area || normLoc.taluk || normLoc.district} (₹${data.salary?.min ?? ''}). Tap to apply.`,
+              type: 'relevant_job',
+              relatedId: ref.id,
+            });
+          }
+        } catch {
+          // Ignore non-critical matching notification errors
+        }
+      })();
+    }
 
     const created = await ref.get();
     res.status(201).json({ success: true, data: { job: serializeDoc(created) } });
@@ -82,7 +129,9 @@ export const searchJobs = async (
       limit,
       keyword,
       category,
+      subcategory,
       jobType,
+      employmentType,
       workMode,
       salaryMin,
       salaryMax,
@@ -127,7 +176,12 @@ export const searchJobs = async (
       const catLower = category.trim().toLowerCase();
       jobs = jobs.filter((j) => String(j.category || '').toLowerCase().includes(catLower));
     }
+    if (subcategory) {
+      const subLower = subcategory.trim().toLowerCase();
+      jobs = jobs.filter((j) => String(j.subcategory || '').toLowerCase().includes(subLower));
+    }
     if (jobType) jobs = jobs.filter((j) => j.jobType === jobType);
+    if (employmentType) jobs = jobs.filter((j) => j.employmentType === employmentType);
     if (workMode) jobs = jobs.filter((j) => j.workMode === workMode);
     if (experience) {
       const expLower = experience.trim().toLowerCase();

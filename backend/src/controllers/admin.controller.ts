@@ -1091,16 +1091,29 @@ export const createCategory = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { name, description } = req.body as { name: string; description?: string };
+    const { name, description, subcategories, icon, sortOrder, isActive } = req.body as {
+      name: string;
+      description?: string;
+      subcategories?: string[];
+      icon?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    };
     if (!name || !name.trim()) {
       throw new AppError(400, 'INVALID_CATEGORY', 'Category name is required');
     }
     const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const cleanSubs = Array.isArray(subcategories)
+      ? subcategories.map((s) => String(s).trim()).filter(Boolean)
+      : [];
     const ref = firestore.collection('categories').doc(slug);
     await ref.set({
       name: name.trim(),
       description: description || '',
-      isActive: true,
+      subcategories: cleanSubs,
+      icon: icon || 'briefcase',
+      sortOrder: typeof sortOrder === 'number' ? sortOrder : 100,
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1110,7 +1123,7 @@ export const createCategory = async (
       module: 'categories',
       targetId: slug,
       targetType: 'category',
-      updatedValues: { name: name.trim() },
+      updatedValues: { name: name.trim(), subcategories: cleanSubs },
     });
     res.status(201).json({ success: true, data: { category: serializeDoc(await ref.get()) } });
   } catch (err) {
@@ -1124,10 +1137,13 @@ export const updateCategory = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { name, description, isActive } = req.body as {
+    const { name, description, isActive, subcategories, icon, sortOrder } = req.body as {
       name?: string;
       description?: string;
       isActive?: boolean;
+      subcategories?: string[];
+      icon?: string;
+      sortOrder?: number;
     };
     const ref = firestore.collection('categories').doc(String(req.params.id));
     const snap = await ref.get();
@@ -1139,6 +1155,11 @@ export const updateCategory = async (
     if (name !== undefined) updates.name = name.trim();
     if (description !== undefined) updates.description = description;
     if (isActive !== undefined) updates.isActive = isActive;
+    if (Array.isArray(subcategories)) {
+      updates.subcategories = subcategories.map((s) => String(s).trim()).filter(Boolean);
+    }
+    if (icon !== undefined) updates.icon = icon;
+    if (typeof sortOrder === 'number') updates.sortOrder = sortOrder;
 
     await ref.update(updates);
     await logAdminAction({

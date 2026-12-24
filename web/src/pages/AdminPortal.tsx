@@ -130,7 +130,14 @@ export const AdminPortal: React.FC = () => {
   // Category Form / Edit
   const [newCategory, setNewCategory] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
-  const [editingCategory, setEditingCategory] = useState<{ id: string; name: string; description: string } | null>(null);
+  const [newCategorySubs, setNewCategorySubs] = useState('');
+  const [editingCategory, setEditingCategory] = useState<{
+    id: string;
+    name: string;
+    description: string;
+    subcategories: string;
+    isActive: boolean;
+  } | null>(null);
 
   // Notification Broadcast Form
   const [notifForm, setNotifForm] = useState({ targetGroup: 'all_users', title: '', message: '' });
@@ -364,9 +371,18 @@ export const AdminPortal: React.FC = () => {
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCategory.trim()) return;
-    await api.post('/admin/categories', { name: newCategory.trim(), description: newCategoryDesc.trim() });
+    const subcategories = newCategorySubs
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await api.post('/admin/categories', {
+      name: newCategory.trim(),
+      description: newCategoryDesc.trim(),
+      subcategories,
+    });
     setNewCategory('');
     setNewCategoryDesc('');
+    setNewCategorySubs('');
     showToast('Category created');
     loadAll();
   };
@@ -374,12 +390,25 @@ export const AdminPortal: React.FC = () => {
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingCategory) return;
+    const subcategories = editingCategory.subcategories
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     await api.patch(`/admin/categories/${editingCategory.id}`, {
       name: editingCategory.name,
       description: editingCategory.description,
+      subcategories,
+      isActive: editingCategory.isActive,
     });
     setEditingCategory(null);
     showToast('Category updated');
+    loadAll();
+  };
+
+  const handleToggleCategory = async (cat: Record<string, unknown>) => {
+    const nextActive = cat.isActive === false;
+    await api.patch(`/admin/categories/${String(cat.id)}`, { isActive: nextActive });
+    showToast(nextActive ? 'Category enabled' : 'Category disabled (historical jobs preserved)');
     loadAll();
   };
 
@@ -907,8 +936,8 @@ export const AdminPortal: React.FC = () => {
 
               {activeTab === 'categories' && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-                  <h1 className="text-xl font-bold">Categories Management</h1>
-                  <form onSubmit={handleAddCategory} className="flex flex-wrap gap-2">
+                  <h1 className="text-xl font-bold">Categories & Subcategories Management</h1>
+                  <form onSubmit={handleAddCategory} className="grid grid-cols-1 md:grid-cols-4 gap-2">
                     <input
                       value={newCategory}
                       onChange={(e) => setNewCategory(e.target.value)}
@@ -919,42 +948,83 @@ export const AdminPortal: React.FC = () => {
                       value={newCategoryDesc}
                       onChange={(e) => setNewCategoryDesc(e.target.value)}
                       placeholder="Description"
-                      className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
+                    />
+                    <input
+                      value={newCategorySubs}
+                      onChange={(e) => setNewCategorySubs(e.target.value)}
+                      placeholder="Subcategories (comma-separated)"
+                      className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm"
                     />
                     <button type="submit" className="rounded-xl bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white">Add Category</button>
                   </form>
 
                   {editingCategory && (
-                    <form onSubmit={handleSaveCategory} className="flex flex-wrap gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 p-3">
+                    <form onSubmit={handleSaveCategory} className="grid grid-cols-1 md:grid-cols-4 gap-2 rounded-xl bg-slate-50 dark:bg-slate-800 p-3">
                       <input
                         value={editingCategory.name}
                         onChange={(e) => setEditingCategory({ ...editingCategory, name: e.target.value })}
+                        placeholder="Category name"
                         className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm"
                       />
                       <input
                         value={editingCategory.description}
                         onChange={(e) => setEditingCategory({ ...editingCategory, description: e.target.value })}
-                        className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm"
+                        placeholder="Description"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm"
                       />
-                      <button type="submit" className="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-semibold text-white">Save</button>
-                      <button type="button" onClick={() => setEditingCategory(null)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Cancel</button>
+                      <input
+                        value={editingCategory.subcategories}
+                        onChange={(e) => setEditingCategory({ ...editingCategory, subcategories: e.target.value })}
+                        placeholder="Subcategories (comma-separated)"
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button type="submit" className="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-semibold text-white">Save</button>
+                        <button type="button" onClick={() => setEditingCategory(null)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Cancel</button>
+                      </div>
                     </form>
                   )}
 
                   <div className="space-y-2">
-                    {categories.map((c) => (
-                      <div key={String(c.id)} className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 py-2 text-sm">
-                        <div>
-                          <p className="font-semibold">{String(c.name)}</p>
-                          <p className="text-xs text-slate-500">{String(c.description || '')}</p>
+                    {categories.map((c) => {
+                      const subs = Array.isArray(c.subcategories) ? (c.subcategories as string[]) : [];
+                      const active = c.isActive !== false;
+                      return (
+                      <div key={String(c.id)} className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 py-3 text-sm gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="font-semibold">{String(c.name)}</p>
+                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                              {active ? 'Active' : 'Disabled'}
+                            </span>
+                          </div>
+                          {c.description ? <p className="text-xs text-slate-500 mt-0.5">{String(c.description)}</p> : null}
+                          {subs.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              {subs.map((s) => (
+                                <span key={s} className="rounded-md bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 text-[11px] text-[#2563EB] dark:text-blue-300">
+                                  {s}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="flex gap-2">
+                          <button
+                            onClick={() => handleToggleCategory(c)}
+                            className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-xs font-semibold"
+                          >
+                            {active ? 'Disable' : 'Enable'}
+                          </button>
                           <button
                             onClick={() =>
                               setEditingCategory({
                                 id: String(c.id),
                                 name: String(c.name),
                                 description: String(c.description || ''),
+                                subcategories: subs.join(', '),
+                                isActive: active,
                               })
                             }
                             className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
@@ -969,7 +1039,8 @@ export const AdminPortal: React.FC = () => {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

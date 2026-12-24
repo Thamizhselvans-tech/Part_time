@@ -22,6 +22,24 @@ export const JOB_TYPES = [
 ] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
+export const EMPLOYMENT_TYPES = [
+  'daily',
+  'part-time',
+  'temporary',
+  'event-based',
+  'project-based',
+] as const;
+export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
+
+export const PAYMENT_FREQUENCIES = [
+  'daily',
+  'weekly',
+  'monthly',
+  'per-event',
+  'on-completion',
+] as const;
+export type PaymentFrequency = (typeof PAYMENT_FREQUENCIES)[number];
+
 export const JOB_STATUSES = [
   'draft',
   'open',

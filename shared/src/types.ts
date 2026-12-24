@@ -4,10 +4,12 @@ import {
   ApplicationStatus,
   AttendanceStatus,
   EmployerType,
+  EmploymentType,
   JobStatus,
   JobType,
   MatchingMode,
   NotificationType,
+  PaymentFrequency,
   PaymentStatus,
   ReportReason,
   ReportStatus,
@@ -89,6 +91,7 @@ export interface JobDTO {
   title: string;
   description: string;
   category: string;
+  subcategory?: string;
   skills: string[];
   salary: {
     min: number;
@@ -97,6 +100,9 @@ export interface JobDTO {
   };
   salaryType: SalaryType;
   jobType: JobType;
+  employmentType?: EmploymentType;
+  paymentFrequency?: PaymentFrequency;
+  workingDays?: string[];
   vacancies: number;
   requiredWorkers?: number;
   acceptedWorkers?: number;
@@ -105,11 +111,26 @@ export interface JobDTO {
   educationRequired: string;
   location: LocationDTO;
   workMode: WorkMode;
+  jobDate?: string;
+  jobEndDate?: string;
+  startTime?: string;
+  endTime?: string;
   deadline: string;
   status: JobStatus;
   images: string[];
+  schemaVersion?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CategoryDTO {
+  id: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  subcategories?: string[];
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface AuthTokensResponse {

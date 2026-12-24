@@ -8,14 +8,25 @@ import { useAuth } from '../../src/context/AuthContext';
 import { TAMIL_NADU_DISTRICTS } from '../../src/constants/locations';
 import { AnimatedButton, AnimatedCard, SkeletonCard } from '../../src/components/MotionCards';
 
-const CATEGORIES = ['All', 'Hospitality', 'Retail', 'Logistics & Delivery', 'Skilled Trades', 'Office & Admin', 'Events & Catering'];
+const FALLBACK_CATEGORIES = ['All', 'Catering', 'Hotels', 'Restaurants', 'Marriage Functions', 'Event Management', 'Supermarkets', 'Warehouse & Packing', 'Delivery & Logistics', 'Retail & Shops', 'Office & Computer Jobs'];
+const EMPLOYMENT_TYPES = [
+  { key: 'All', label: 'All Types' },
+  { key: 'daily', label: 'Daily' },
+  { key: 'part-time', label: 'Part-Time' },
+  { key: 'temporary', label: 'Temporary' },
+  { key: 'event-based', label: 'Event' },
+  { key: 'project-based', label: 'Project' },
+];
 
 export default function WorkerJobsScreen() {
   const { colors, t } = useAuth();
   const router = useRouter();
   const [keyword, setKeyword] = useState('');
   const [area, setArea] = useState('');
+  const [dynamicCategories, setDynamicCategories] = useState<Array<{ name: string; subcategories?: string[] }>>([]);
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedSubcategory, setSelectedSubcategory] = useState('All');
+  const [selectedEmploymentType, setSelectedEmploymentType] = useState('All');
   const [selectedDistrict, setSelectedDistrict] = useState('All');
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
@@ -25,6 +36,22 @@ export default function WorkerJobsScreen() {
   const [error, setError] = useState('');
 
   const districts = ['All', ...Object.keys(TAMIL_NADU_DISTRICTS)];
+  const categoryNames = dynamicCategories.length > 0
+    ? ['All', ...dynamicCategories.map((c) => c.name)]
+    : FALLBACK_CATEGORIES;
+  const activeCatObj = dynamicCategories.find((c) => c.name === selectedCategory);
+  const subcategories = activeCatObj?.subcategories?.length ? ['All', ...activeCatObj.subcategories] : [];
+
+  useEffect(() => {
+    api
+      .get('/categories')
+      .then((res) => {
+        const list = (res.data?.data?.categories || []) as Array<{ name: string; subcategories?: string[]; isActive?: boolean }>;
+        const activeList = list.filter((c) => c.isActive !== false && c.name);
+        if (activeList.length > 0) setDynamicCategories(activeList);
+      })
+      .catch(() => null);
+  }, []);
 
   const load = async () => {
     setError('');
@@ -37,6 +64,8 @@ export default function WorkerJobsScreen() {
                 keyword: keyword.trim() || undefined,
                 area: area.trim() || undefined,
                 category: selectedCategory !== 'All' ? selectedCategory : undefined,
+                subcategory: selectedSubcategory !== 'All' ? selectedSubcategory : undefined,
+                employmentType: selectedEmploymentType !== 'All' ? selectedEmploymentType : undefined,
                 district: selectedDistrict !== 'All' ? selectedDistrict : undefined,
                 limit: 30,
               },
@@ -69,7 +98,7 @@ export default function WorkerJobsScreen() {
 
   useEffect(() => {
     load();
-  }, [selectedCategory, selectedDistrict, showSavedOnly]);
+  }, [selectedCategory, selectedSubcategory, selectedEmploymentType, selectedDistrict, showSavedOnly]);
 
   const toggleSave = async (jobId: string) => {
     const isSaved = savedIds.has(jobId);
@@ -147,10 +176,13 @@ export default function WorkerJobsScreen() {
             />
 
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
-              {CATEGORIES.map((cat) => (
+              {categoryNames.map((cat) => (
                 <Pressable
                   key={cat}
-                  onPress={() => setSelectedCategory(cat)}
+                  onPress={() => {
+                    setSelectedCategory(cat);
+                    setSelectedSubcategory('All');
+                  }}
                   style={{
                     paddingHorizontal: 12,
                     paddingVertical: 6,
@@ -163,6 +195,52 @@ export default function WorkerJobsScreen() {
                 >
                   <Text style={{ fontSize: 12, fontWeight: '600', color: selectedCategory === cat ? '#FFF' : colors.text }}>
                     {cat}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {subcategories.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                {subcategories.map((sub) => (
+                  <Pressable
+                    key={sub}
+                    onPress={() => setSelectedSubcategory(sub)}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 14,
+                      marginRight: 8,
+                      backgroundColor: selectedSubcategory === sub ? '#142B5E' : colors.background,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '600', color: selectedSubcategory === sub ? '#FFF' : colors.textMuted }}>
+                      {sub}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
+
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+              {EMPLOYMENT_TYPES.map((et) => (
+                <Pressable
+                  key={et.key}
+                  onPress={() => setSelectedEmploymentType(et.key)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    marginRight: 8,
+                    backgroundColor: selectedEmploymentType === et.key ? colors.primary : colors.background,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: selectedEmploymentType === et.key ? '#FFF' : colors.text }}>
+                    {et.label}
                   </Text>
                 </Pressable>
               ))}
@@ -204,9 +282,38 @@ export default function WorkerJobsScreen() {
           <SkeletonCard />
         ) : jobs.length === 0 ? (
           <AnimatedCard>
-            <Text style={{ color: colors.textMuted }}>
-              {showSavedOnly ? 'No saved jobs yet.' : 'No jobs found for those filters.'}
+            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.secondary, marginBottom: 6 }}>
+              {showSavedOnly ? 'No Saved Jobs Yet' : 'No Immediate Jobs Found'}
             </Text>
+            <Text style={{ color: colors.textMuted, fontSize: 13, lineHeight: 19, marginBottom: 12 }}>
+              {showSavedOnly
+                ? 'Bookmark jobs from Find Jobs to review and apply later.'
+                : 'Try broadening your category, employment type, or Tamil Nadu district filter, or update your preferred categories.'}
+            </Text>
+            {!showSavedOnly && (
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <AnimatedButton
+                    title="Reset Filters"
+                    variant="outline"
+                    onPress={() => {
+                      setKeyword('');
+                      setArea('');
+                      setSelectedCategory('All');
+                      setSelectedSubcategory('All');
+                      setSelectedEmploymentType('All');
+                      setSelectedDistrict('All');
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <AnimatedButton
+                    title="Preferences"
+                    onPress={() => router.push('/(worker)/profile')}
+                  />
+                </View>
+              </View>
+            )}
           </AnimatedCard>
         ) : (
           jobs.map((j) => {

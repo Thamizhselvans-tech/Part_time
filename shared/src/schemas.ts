@@ -5,8 +5,10 @@ import {
   ATTENDANCE_STATUSES,
   EMPLOYER_STATUS_TRANSITIONS,
   EMPLOYER_TYPES,
+  EMPLOYMENT_TYPES,
   JOB_TYPES,
   MATCHING_MODES,
+  PAYMENT_FREQUENCIES,
   PAYMENT_STATUSES,
   PUBLIC_REGISTER_ROLES,
   REPORT_REASONS,
@@ -168,6 +170,7 @@ export const createJobSchema = z.object({
   title: trimmedString(3, 150),
   description: z.string().trim().min(10, 'Description must be at least 10 characters').max(5000),
   category: trimmedString(2, 100),
+  subcategory: z.string().trim().max(100).optional(),
   skills: z.array(trimmedString(1, 60)).max(30).default([]),
   salary: z.object({
     min: z.number().min(0).max(100000000),
@@ -176,6 +179,9 @@ export const createJobSchema = z.object({
   }),
   salaryType: z.enum(SALARY_TYPES),
   jobType: z.enum(JOB_TYPES),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+  paymentFrequency: z.enum(PAYMENT_FREQUENCIES).optional(),
+  workingDays: z.array(z.string().trim().max(20)).max(7).optional(),
   vacancies: z.number().int().min(1).max(1000).default(1),
   requiredWorkers: z.number().int().min(1).max(1000).optional(),
   experienceRequired: z.string().trim().max(120).default('Any'),
@@ -184,11 +190,13 @@ export const createJobSchema = z.object({
   matchingMode: z.enum(MATCHING_MODES).default('area'),
   workMode: z.enum(WORK_MODES).default('on-site'),
   jobDate: z.string().trim().max(40).optional(),
+  jobEndDate: z.string().trim().max(40).optional(),
   startTime: z.string().trim().max(20).optional(),
   endTime: z.string().trim().max(20).optional(),
   deadline: z.coerce.date(),
   status: z.enum(['draft', 'open', 'active']).default('open'),
   images: z.array(z.string().trim().max(500)).max(5).default([]),
+  schemaVersion: z.number().int().min(1).optional(),
 });
 
 export const updateJobSchema = createJobSchema.partial().extend({
@@ -203,7 +211,9 @@ export const paginationQuerySchema = z.object({
 export const jobSearchQuerySchema = paginationQuerySchema.extend({
   keyword: z.string().trim().max(150).optional(),
   category: z.string().trim().max(100).optional(),
+  subcategory: z.string().trim().max(100).optional(),
   jobType: z.enum(JOB_TYPES).optional(),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
   workMode: z.enum(WORK_MODES).optional(),
   salaryMin: z.coerce.number().min(0).optional(),
   salaryMax: z.coerce.number().min(0).optional(),
