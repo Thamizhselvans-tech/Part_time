@@ -81,14 +81,19 @@ export default function EmployerProfileScreen() {
         locality: area.trim() || taluk,
         pincode: pincode.trim() || '600042',
       };
+      const cleanOwner = ownerName.trim() || user?.name || '';
+      const cleanWa = whatsappNumber.trim();
       await Promise.all([
-        api.patch('/profiles/me', { fullName: ownerName.trim() || user?.name, location }),
+        api.patch('/profiles/me', {
+          ...(cleanOwner.length >= 2 ? { name: cleanOwner } : {}),
+          location,
+        }),
         api.put('/profiles/employer/me', {
-          businessName: businessName.trim() || ownerName.trim(),
-          companyName: businessName.trim() || ownerName.trim(),
-          ownerName: ownerName.trim(),
+          businessName: businessName.trim() || cleanOwner || 'Business',
+          companyName: businessName.trim() || cleanOwner || 'Business',
+          ownerName: cleanOwner,
           businessType,
-          whatsappNumber: whatsappNumber.trim(),
+          ...(cleanWa ? { whatsappNumber: cleanWa } : {}),
           whatsappConsent,
           businessAddress: businessAddress.trim(),
           description: description.trim(),
@@ -99,9 +104,13 @@ export default function EmployerProfileScreen() {
       setStatusMsg('Business profile updated!');
       setTab('overview');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Failed to update business profile';
+      const errObj = (err as {
+        response?: { data?: { error?: { message?: string; details?: Array<{ path?: string; message?: string }> } } };
+      })?.response?.data?.error;
+      const firstDetail = errObj?.details?.[0];
+      const msg = firstDetail?.message
+        ? `${firstDetail.path ? `${firstDetail.path}: ` : ''}${firstDetail.message}`
+        : errObj?.message || 'Failed to update business profile';
       setStatusMsg(msg);
     } finally {
       setSaving(false);
@@ -109,7 +118,7 @@ export default function EmployerProfileScreen() {
   };
 
   const markPaid = async (txId: string) => {
-    await api.patch(`/operations/transactions/${txId}`, { paymentStatus: 'paid' }).catch(() => null);
+    await api.patch(`/transactions/${txId}`, { paymentStatus: 'paid' }).catch(() => null);
     load();
   };
 

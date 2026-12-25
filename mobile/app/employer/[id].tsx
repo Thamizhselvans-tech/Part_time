@@ -18,7 +18,7 @@ export default function EmployerPublicDetailsScreen() {
   useEffect(() => {
     Promise.all([
       api.get(`/profiles/employer/${id}`).catch(() => null),
-      api.get('/operations/reviews', { params: { targetUserId: id, limit: 20 } }).catch(() => null),
+      api.get('/reviews', { params: { targetUserId: id, limit: 20 } }).catch(() => null),
     ])
       .then(([profRes, revRes]) => {
         setProfile(profRes?.data?.data?.profile || null);

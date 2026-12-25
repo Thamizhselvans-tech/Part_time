@@ -43,14 +43,33 @@ export default function WorkerProfileScreen() {
         api.get('/profiles/worker/me').catch(() => null),
         api.get('/transactions', { params: { limit: 50 } }).catch(() => null),
         api.get('/attendance', { params: { limit: 50 } }).catch(() => null),
-        api.get('/operations/reviews', { params: { limit: 30 } }).catch(() => null),
+        api.get('/reviews', { params: { limit: 30 } }).catch(() => null),
       ]);
       const p = profRes?.data?.data?.profile as Record<string, unknown> | undefined;
       if (p) {
         setSkillsText(Array.isArray(p.skills) ? p.skills.join(', ') : '');
         setCategoriesText(Array.isArray(p.jobCategories) ? p.jobCategories.join(', ') : '');
-        setExperience(String(p.experience || ''));
-        setPreferredSalary(p.preferredSalary ? String(p.preferredSalary) : '');
+        const expVal = p.experience;
+        if (Array.isArray(expVal)) {
+          setExperience(
+            expVal
+              .map((item) => {
+                if (typeof item === 'string') return item;
+                if (item && typeof item === 'object') {
+                  const rec = item as Record<string, unknown>;
+                  return String(rec.duration || rec.title || '').trim();
+                }
+                return '';
+              })
+              .filter(Boolean)
+              .join(', ')
+          );
+        } else {
+          setExperience(String(expVal || ''));
+        }
+        const expSal = p.expectedSalary as Record<string, unknown> | undefined;
+        const salAmt = expSal?.amount ?? p.preferredSalary;
+        setPreferredSalary(salAmt ? String(salAmt) : '');
         setIsAvailable(p.isAvailable !== false);
         setWhatsappConsent(p.whatsappConsent !== false);
         const loc = (p.location as Record<string, string>) || {};
@@ -93,25 +112,38 @@ export default function WorkerProfileScreen() {
         locality: area.trim() || taluk,
         pincode: pincode.trim() || '600042',
       };
+      const cleanExp = experience.trim();
+      const parsedSalary = Number(preferredSalary);
+      const cleanName = fullName.trim() || user?.name || '';
       await Promise.all([
-        api.patch('/profiles/me', { fullName: fullName.trim() || user?.name, location }),
+        api.patch('/profiles/me', {
+          ...(cleanName.length >= 2 ? { name: cleanName } : {}),
+          location,
+        }),
         api.put('/profiles/worker/me', {
           skills: skillsText.split(',').map((s) => s.trim()).filter(Boolean),
           jobCategories: categoriesText.split(',').map((s) => s.trim()).filter(Boolean),
-          experience: experience.trim(),
-          preferredSalary: preferredSalary ? Number(preferredSalary) : undefined,
+          experience: cleanExp
+            ? [{ title: cleanExp.slice(0, 120), company: 'WorkConnect', duration: cleanExp.slice(0, 80) }]
+            : [],
+          ...(Number.isFinite(parsedSalary) && parsedSalary > 0
+            ? { expectedSalary: { amount: parsedSalary, salaryType: 'daily', currency: 'INR' } }
+            : {}),
           isAvailable,
           whatsappConsent,
-          location,
         }),
       ]);
       await refreshSession();
       setStatusMsg('Profile updated successfully!');
       setTab('overview');
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error
-          ?.message || 'Failed to update profile';
+      const errObj = (err as {
+        response?: { data?: { error?: { message?: string; details?: Array<{ path?: string; message?: string }> } } };
+      })?.response?.data?.error;
+      const firstDetail = errObj?.details?.[0];
+      const msg = firstDetail?.message
+        ? `${firstDetail.path ? `${firstDetail.path}: ` : ''}${firstDetail.message}`
+        : errObj?.message || 'Failed to update profile';
       setStatusMsg(msg);
     } finally {
       setSaving(false);

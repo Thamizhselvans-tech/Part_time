@@ -80,7 +80,7 @@ export default function EmployerWorkersScreen() {
   const markAttendance = async (workerId: string, status: 'present' | 'late' | 'absent') => {
     setFeedback('');
     try {
-      await api.post('/operations/attendance', { jobId: selectedJobId, workerId, status });
+      await api.post('/attendance', { jobId: selectedJobId, workerId, status });
       setFeedback(`Attendance marked: ${status.toUpperCase()}`);
     } catch (err: unknown) {
       const msg =
@@ -93,7 +93,7 @@ export default function EmployerWorkersScreen() {
   const recordPayment = async (workerId: string, paymentStatus: 'pending' | 'paid') => {
     setFeedback('');
     try {
-      await api.post('/operations/transactions', {
+      await api.post('/transactions', {
         jobId: selectedJobId,
         workerId,
         amount: Number(payAmount) || 500,
@@ -113,7 +113,7 @@ export default function EmployerWorkersScreen() {
   const submitReview = async (workerId: string) => {
     setFeedback('');
     try {
-      await api.post('/operations/reviews', {
+      await api.post('/reviews', {
         targetUserId: workerId,
         jobId: selectedJobId,
         rating,

@@ -87,6 +87,7 @@ export const createApp = () => {
   app.use('/api/v1/conversations', chatRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
   app.use('/api/v1/uploads', uploadRoutes);
+  app.use('/api/v1/operations', operationsRoutes);
   app.use('/api/v1', operationsRoutes);
   app.use('/api/v1', reportRoutes);
   app.use('/api/v1/admin', adminRoutes);

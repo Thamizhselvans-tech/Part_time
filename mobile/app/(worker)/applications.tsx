@@ -62,7 +62,7 @@ export default function WorkerApplicationsScreen() {
       return;
     }
     try {
-      await api.post('/operations/reviews', { targetUserId, jobId, rating, comment });
+      await api.post('/reviews', { targetUserId, jobId, rating, comment });
       setWaNotice('Review submitted. Thank you!');
       setReviewAppId(null);
       setComment('');

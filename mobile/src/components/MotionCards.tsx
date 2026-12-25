@@ -82,16 +82,19 @@ export const AnimatedButton: React.FC<{
           borderWidth: variant === 'outline' ? 1 : 0,
           borderColor: colors.primary,
           paddingVertical: 14,
-          paddingHorizontal: 18,
+          paddingHorizontal: 12,
           alignItems: 'center',
           opacity: disabled ? 0.6 : 1,
         }}
       >
         <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
           style={{
             color: variant === 'outline' ? colors.primary : '#FFFFFF',
             fontWeight: '700',
-            fontSize: 15,
+            fontSize: 14,
           }}
         >
           {title}
