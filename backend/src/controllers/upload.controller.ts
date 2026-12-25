@@ -4,7 +4,12 @@ import { UPLOAD_LIMITS } from '@workconnect/shared';
 import { firestore, serverTimestamp } from '../config/firebase';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { AppError } from '../utils/AppError';
-import { getLocalUploadPath, uploadBuffer, deleteStorageObject } from '../services/storage.service';
+import {
+  getLocalUploadPath,
+  uploadBuffer,
+  deleteStorageObject,
+  readFromFirestoreMedia,
+} from '../services/storage.service';
 
 const assertValidMime = (mimetype: string, allowed: readonly string[], label: string): void => {
   if (!allowed.includes(mimetype)) {
@@ -200,11 +205,19 @@ export const serveLocalFile = async (
     }
 
     const filePath = getLocalUploadPath(folder, filename);
-    if (!fs.existsSync(filePath)) {
+    if (fs.existsSync(filePath)) {
+      res.sendFile(filePath);
+      return;
+    }
+
+    const media = await readFromFirestoreMedia(folder, filename);
+    if (!media) {
       throw new AppError(404, 'FILE_NOT_FOUND', 'File not found');
     }
 
-    res.sendFile(filePath);
+    res.setHeader('Content-Type', media.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.status(200).send(media.buffer);
   } catch (err) {
     next(err);
   }

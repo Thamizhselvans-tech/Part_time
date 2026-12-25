@@ -21,7 +21,7 @@ export const env = {
   isTest: nodeEnv === 'test',
   port: Number(process.env.PORT || 5000),
   appBaseUrl: process.env.APP_BASE_URL || 'http://localhost:5173',
-  apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:5000',
+  apiBaseUrl: process.env.API_BASE_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5000',
   mongodbUri: process.env.MONGODB_URI || '',
   jwtAccessSecret: getJwtSecret('JWT_ACCESS_SECRET', 'dev-workconnect-access-secret-key-min-32'),
   jwtRefreshSecret: getJwtSecret('JWT_REFRESH_SECRET', 'dev-workconnect-refresh-secret-key-min-32'),

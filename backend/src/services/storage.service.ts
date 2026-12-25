@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env';
-import { firebaseStorage } from '../config/firebase';
+import { firebaseStorage, firestore, serverTimestamp } from '../config/firebase';
 import { AppError } from '../utils/AppError';
 
 if (env.cloudinary.isConfigured) {
@@ -25,6 +25,105 @@ const sanitizeFilename = (originalName: string): string => {
   const ext = path.extname(originalName).toLowerCase().replace(/[^a-z0-9.]/g, '');
   const id = crypto.randomBytes(12).toString('hex');
   return `${Date.now()}-${id}${ext}`;
+};
+
+const FIRESTORE_MEDIA_COLLECTION = 'mediaAssets';
+const MAX_SINGLE_DOC_BYTES = 650 * 1024;
+const CHUNK_BYTES = 600 * 1024;
+
+const toMediaDocId = (folder: string, filename: string): string =>
+  `${folder}_${path.basename(filename)}`.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+const saveToFirestoreMedia = async (
+  folder: string,
+  filename: string,
+  buffer: Buffer,
+  contentType: string
+): Promise<UploadResult> => {
+  const docId = toMediaDocId(folder, filename);
+  const docRef = firestore.collection(FIRESTORE_MEDIA_COLLECTION).doc(docId);
+
+  if (buffer.length <= MAX_SINGLE_DOC_BYTES) {
+    await docRef.set({
+      folder,
+      filename,
+      contentType,
+      sizeBytes: buffer.length,
+      chunkCount: 0,
+      dataBase64: buffer.toString('base64'),
+      createdAt: serverTimestamp(),
+    });
+  } else {
+    const totalChunks = Math.ceil(buffer.length / CHUNK_BYTES);
+    await docRef.set({
+      folder,
+      filename,
+      contentType,
+      sizeBytes: buffer.length,
+      chunkCount: totalChunks,
+      createdAt: serverTimestamp(),
+    });
+    for (let i = 0; i < totalChunks; i += 1) {
+      const slice = buffer.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES);
+      await docRef.collection('chunks').doc(String(i)).set({
+        index: i,
+        dataBase64: slice.toString('base64'),
+      });
+    }
+  }
+
+  const key = `${folder}/${filename}`;
+  return {
+    url: `${env.apiBaseUrl}/api/v1/uploads/files/${key}`,
+    key,
+  };
+};
+
+export const readFromFirestoreMedia = async (
+  folder: string,
+  filename: string
+): Promise<{ buffer: Buffer; contentType: string } | null> => {
+  const safeFolder = ['profiles', 'resumes', 'jobs'].includes(folder) ? folder : '';
+  const safeFile = path.basename(filename);
+  if (!safeFolder || !safeFile) return null;
+
+  const docId = toMediaDocId(safeFolder, safeFile);
+  const docRef = firestore.collection(FIRESTORE_MEDIA_COLLECTION).doc(docId);
+  const snap = await docRef.get();
+  if (!snap.exists) return null;
+
+  const data = snap.data() as {
+    contentType?: string;
+    dataBase64?: string;
+    chunkCount?: number;
+  };
+  const contentType = data.contentType || 'application/octet-stream';
+
+  if (data.dataBase64) {
+    return { buffer: Buffer.from(data.dataBase64, 'base64'), contentType };
+  }
+
+  const chunkCount = Number(data.chunkCount || 0);
+  if (chunkCount <= 0) return null;
+
+  const chunksSnap = await docRef.collection('chunks').orderBy('index', 'asc').get();
+  if (chunksSnap.empty) return null;
+  const parts = chunksSnap.docs.map((d) => Buffer.from(String(d.data().dataBase64 || ''), 'base64'));
+  return { buffer: Buffer.concat(parts), contentType };
+};
+
+const deleteFromFirestoreMedia = async (key: string): Promise<void> => {
+  const parts = key.split('/').filter(Boolean);
+  if (parts.length < 2) return;
+  const folder = ['profiles', 'resumes', 'jobs'].includes(parts[0]) ? parts[0] : 'jobs';
+  const filename = parts[parts.length - 1];
+  const docId = toMediaDocId(folder, filename);
+  const docRef = firestore.collection(FIRESTORE_MEDIA_COLLECTION).doc(docId);
+  const chunksSnap = await docRef.collection('chunks').get().catch(() => null);
+  if (chunksSnap && !chunksSnap.empty) {
+    await Promise.all(chunksSnap.docs.map((d) => d.ref.delete().catch(() => null)));
+  }
+  await docRef.delete().catch(() => null);
 };
 
 export const uploadBuffer = async (
@@ -58,7 +157,13 @@ export const uploadBuffer = async (
     });
   }
 
-  // Use Firebase Storage in production (or when emulator/storage bucket is available)
+  const resolvedMime =
+    contentType || (resourceType === 'image' ? 'image/jpeg' : 'application/octet-stream');
+  const safeBaseFolder = ['profiles', 'resumes', 'jobs'].includes(folder.split('/')[0])
+    ? folder.split('/')[0]
+    : 'jobs';
+
+  // Use Firebase Storage when available; fall back to Firestore mediaAssets on Spark plan
   if (env.isProd || process.env.FIREBASE_STORAGE_BUCKET) {
     try {
       const bucket = firebaseStorage.bucket();
@@ -68,7 +173,7 @@ export const uploadBuffer = async (
       const file = bucket.file(objectPath);
       await file.save(buffer, {
         metadata: {
-          contentType: contentType || (resourceType === 'image' ? 'image/jpeg' : 'application/octet-stream'),
+          contentType: resolvedMime,
           metadata: {
             firebaseStorageDownloadTokens: token,
           },
@@ -79,14 +184,12 @@ export const uploadBuffer = async (
       )}?alt=media&token=${token}`;
       return { url, key: objectPath };
     } catch {
-      throw new AppError(502, 'UPLOAD_FAILED', 'Firebase Storage upload failed');
+      const filename = sanitizeFilename(originalName);
+      return saveToFirestoreMedia(safeBaseFolder, filename, buffer, resolvedMime);
     }
   }
 
   // Development/test local disk fallback
-  const safeBaseFolder = ['profiles', 'resumes', 'jobs'].includes(folder.split('/')[0])
-    ? folder.split('/')[0]
-    : 'jobs';
   const targetDir = path.join(LOCAL_UPLOADS_DIR, safeBaseFolder);
   await fs.promises.mkdir(targetDir, { recursive: true });
   const filename = sanitizeFilename(originalName);
@@ -106,6 +209,7 @@ export const deleteStorageObject = async (key: string): Promise<void> => {
     await cloudinary.uploader.destroy(key).catch(() => null);
     return;
   }
+  await deleteFromFirestoreMedia(key);
   if (env.isProd || process.env.FIREBASE_STORAGE_BUCKET) {
     try {
       await firebaseStorage.bucket().file(key).delete({ ignoreNotFound: true });
