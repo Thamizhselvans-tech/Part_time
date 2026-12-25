@@ -101,7 +101,7 @@ export const VERIFICATION_STATUSES = [
 ] as const;
 export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 
-export const ATTENDANCE_STATUSES = ['checked_in', 'checked_out', 'absent', 'verified'] as const;
+export const ATTENDANCE_STATUSES = ['present', 'late', 'absent', 'checked_in', 'checked_out', 'verified'] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
 export const PAYMENT_STATUSES = ['pending', 'paid', 'disputed', 'cancelled'] as const;
