@@ -2,7 +2,7 @@
   "expo": {
     "name": "WorkConnect",
     "slug": "workconnect",
-    "owner": "tp0911",
+    "owner": "pt0911",
     "version": "1.0.0",
     "scheme": "workconnect",
     "icon": "./assets/icon.png",
@@ -23,7 +23,8 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.READ_EXTERNAL_STORAGE"
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.RECORD_AUDIO"
       ],
       "blockedPermissions": [
         "ACCESS_COARSE_LOCATION",
@@ -55,7 +56,7 @@
         "origin": false
       },
       "eas": {
-        "projectId": "f9c32c3e-d73c-4ca0-b7d7-23c1f31efed7"
+        "projectId": "be2ec67d-6e0e-44da-b87d-e1e946c8ece7"
       }
     }
   }
