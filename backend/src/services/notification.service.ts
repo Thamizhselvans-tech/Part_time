@@ -9,6 +9,10 @@ interface CreateNotificationInput {
   message: string;
   type: NotificationType;
   relatedId?: string;
+  link?: string;
+  broadcastId?: string;
+  targetGroup?: string;
+  sentByAdmin?: boolean;
 }
 
 const sendExpoPushNotifications = async (
@@ -66,6 +70,10 @@ export const createAndDispatchNotification = async (
     message: input.message,
     type: input.type,
     relatedId: input.relatedId || null,
+    ...(input.link ? { link: input.link } : {}),
+    ...(input.broadcastId ? { broadcastId: input.broadcastId } : {}),
+    ...(input.targetGroup ? { targetGroup: input.targetGroup } : {}),
+    ...(input.sentByAdmin ? { sentByAdmin: true } : {}),
     isRead: false,
     createdAt: serverTimestamp(),
   });
@@ -76,6 +84,7 @@ export const createAndDispatchNotification = async (
     message: input.message,
     type: input.type,
     relatedId: input.relatedId,
+    ...(input.link ? { link: input.link } : {}),
     isRead: false,
     createdAt: nowIso,
   });
@@ -91,6 +100,7 @@ export const createAndDispatchNotification = async (
     await sendExpoPushNotifications(tokens, input.title, input.message, {
       type: input.type,
       relatedId: input.relatedId,
+      ...(input.link ? { link: input.link } : {}),
       notificationId: ref.id,
     });
   }

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { AnimatedButton, AnimatedCard } from '../../src/components/MotionCards';
+import { ClickableNotificationContent } from '../../src/components/ClickableNotificationContent';
 
 export default function WorkerNotificationsScreen() {
   const { colors, t } = useAuth();
@@ -41,7 +42,10 @@ export default function WorkerNotificationsScreen() {
           items.map((n) => (
             <AnimatedCard key={String(n.id)}>
               <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>{String(n.title)}</Text>
-              <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>{String(n.message)}</Text>
+              <ClickableNotificationContent
+                message={String(n.message || '')}
+                link={typeof n.link === 'string' ? n.link : undefined}
+              />
             </AnimatedCard>
           ))
         )}

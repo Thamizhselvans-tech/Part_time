@@ -142,8 +142,14 @@ export const AdminPortal: React.FC = () => {
     isActive: boolean;
   } | null>(null);
 
-  // Notification Broadcast Form
-  const [notifForm, setNotifForm] = useState({ targetGroup: 'all_users', title: '', message: '' });
+  // Notification Broadcast Form & CRUD
+  const [notifForm, setNotifForm] = useState({ targetGroup: 'all_users', title: '', message: '', link: '' });
+  const [editingNotif, setEditingNotif] = useState<{
+    id: string;
+    title: string;
+    message: string;
+    link: string;
+  } | null>(null);
 
   // Admin Provision Form
   const [newAdminForm, setNewAdminForm] = useState({ name: '', email: '', phone: '+91', password: '' });
@@ -177,7 +183,7 @@ export const AdminPortal: React.FC = () => {
           api.get('/admin/transactions', { params: { limit: 50 } }),
           api.get('/admin/reports', { params: { limit: 50 } }),
           api.get('/admin/logs', { params: { limit: 50 } }),
-          api.get('/notifications', { params: { limit: 30 } }),
+          api.get('/admin/notifications'),
           api.get('/admin/profile'),
         ]);
       setAnalytics(aRes.data?.data?.analytics || null);
@@ -496,10 +502,44 @@ export const AdminPortal: React.FC = () => {
 
   const handleSendNotification = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.post('/admin/notifications', notifForm);
-    setNotifForm({ targetGroup: 'all_users', title: '', message: '' });
-    showToast(`Notification sent to ${res.data?.data?.sentCount || 0} user(s)`);
-    loadAll();
+    try {
+      const res = await api.post('/admin/notifications', notifForm);
+      setNotifForm({ targetGroup: 'all_users', title: '', message: '', link: '' });
+      showToast(`Notification sent to ${res.data?.data?.sentCount || 0} user(s)`);
+      loadAll();
+    } catch (err) {
+      showToast(getErrMsg(err), 'error');
+    }
+  };
+
+  const handleUpdateNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingNotif) return;
+    try {
+      await api.patch(`/admin/notifications/${editingNotif.id}`, {
+        title: editingNotif.title,
+        message: editingNotif.message,
+        link: editingNotif.link,
+      });
+      showToast('Notification updated');
+      setEditingNotif(null);
+      loadAll();
+    } catch (err) {
+      showToast(getErrMsg(err), 'error');
+    }
+  };
+
+  const handleDeleteNotification = (id: string, title: string) => {
+    setConfirmState({
+      open: true,
+      title: 'Delete Notification',
+      message: `Delete "${title}" for all recipients?`,
+      action: async () => {
+        await api.delete(`/admin/notifications/${id}`);
+        showToast('Notification deleted');
+        loadAll();
+      },
+    });
   };
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
@@ -1419,8 +1459,107 @@ export const AdminPortal: React.FC = () => {
                       onChange={(e) => setNotifForm({ ...notifForm, message: e.target.value })}
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 text-sm"
                     />
+                    <input
+                      type="url"
+                      placeholder="Optional App Update / Action Link (https://...)"
+                      value={notifForm.link}
+                      onChange={(e) => setNotifForm({ ...notifForm, link: e.target.value })}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                    />
                     <button type="submit" className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white">Send Notification</button>
                   </form>
+
+                  <div className="space-y-3">
+                    <h2 className="text-sm font-bold">Sent Notifications ({notifications.length})</h2>
+                    {notifications.length === 0 ? (
+                      <EmptyState title="No sent notifications" description="Broadcast notifications you send will appear here." />
+                    ) : (
+                      notifications.map((n) => {
+                        const nId = String(n.id);
+                        const isEditing = editingNotif?.id === nId;
+                        return (
+                          <div key={nId} className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                            {isEditing ? (
+                              <form onSubmit={handleUpdateNotification} className="space-y-2">
+                                <input
+                                  required
+                                  value={editingNotif.title}
+                                  onChange={(e) => setEditingNotif({ ...editingNotif, title: e.target.value })}
+                                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                                />
+                                <textarea
+                                  required
+                                  rows={2}
+                                  value={editingNotif.message}
+                                  onChange={(e) => setEditingNotif({ ...editingNotif, message: e.target.value })}
+                                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-sm"
+                                />
+                                <input
+                                  type="url"
+                                  placeholder="Optional Link (https://...)"
+                                  value={editingNotif.link}
+                                  onChange={(e) => setEditingNotif({ ...editingNotif, link: e.target.value })}
+                                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
+                                />
+                                <div className="flex gap-2">
+                                  <button type="submit" className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white">Save</button>
+                                  <button type="button" onClick={() => setEditingNotif(null)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold">Cancel</button>
+                                </div>
+                              </form>
+                            ) : (
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="font-semibold text-sm">{String(n.title || 'Notification')}</p>
+                                    <span className="rounded-full bg-blue-50 dark:bg-blue-950/50 px-2 py-0.5 text-[11px] font-semibold text-[#2563EB]">
+                                      {String(n.targetGroup || 'all_users')} · {Number(n.recipientCount || 1)} recipient(s)
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300">{String(n.message || '')}</p>
+                                  {n.link ? (
+                                    <a
+                                      href={String(n.link)}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-block text-xs font-semibold text-[#2563EB] underline break-all"
+                                    >
+                                      {String(n.link)}
+                                    </a>
+                                  ) : null}
+                                  {n.createdAt ? (
+                                    <p className="text-[11px] text-slate-400">
+                                      {new Date(String(n.createdAt)).toLocaleString()}
+                                    </p>
+                                  ) : null}
+                                </div>
+                                <div className="flex gap-2">
+                                  <button
+                                    onClick={() =>
+                                      setEditingNotif({
+                                        id: nId,
+                                        title: String(n.title || ''),
+                                        message: String(n.message || ''),
+                                        link: String(n.link || ''),
+                                      })
+                                    }
+                                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-semibold"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteNotification(nId, String(n.title || 'Notification'))}
+                                    className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
 
                   <div className="space-y-2">
                     {notifications.map((n) => (

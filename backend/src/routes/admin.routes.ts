@@ -62,7 +62,10 @@ router.patch('/reports/:id', validate(adminUpdateReportSchema), adminController.
 router.get('/logs', adminController.listAuditLogs);
 
 // Notifications & Admin Users
+router.get('/notifications', adminController.listAdminNotifications);
 router.post('/notifications', adminController.sendAdminNotification);
+router.patch('/notifications/:id', adminController.updateAdminNotification);
+router.delete('/notifications/:id', adminController.deleteAdminNotification);
 router.post('/admins', adminController.createAdminUser);
 
 // Admin Profile & Password Settings

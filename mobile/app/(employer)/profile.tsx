@@ -6,6 +6,7 @@ import { api } from '../../src/lib/api';
 import { useAuth } from '../../src/context/AuthContext';
 import { TAMIL_NADU_DISTRICTS } from '../../src/constants/locations';
 import { AnimatedButton, AnimatedCard } from '../../src/components/MotionCards';
+import { ClickableNotificationContent } from '../../src/components/ClickableNotificationContent';
 
 type EmpTab = 'overview' | 'edit' | 'payments' | 'notifications';
 
@@ -324,7 +325,11 @@ export default function EmployerProfileScreen() {
               notifications.map((n) => (
                 <View key={String(n.id)} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
                   <Text style={{ fontWeight: '700', color: colors.text }}>{String(n.title || 'Update')}</Text>
-                  <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>{String(n.message || '')}</Text>
+                  <ClickableNotificationContent
+                    message={String(n.message || '')}
+                    link={typeof n.link === 'string' ? n.link : undefined}
+                    fontSize={12}
+                  />
                 </View>
               ))
             )}

@@ -1378,15 +1378,21 @@ export const sendAdminNotification = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { targetGroup, userId, title, message } = req.body as {
+    const { targetGroup, userId, title, message, link } = req.body as {
       targetGroup?: 'user' | 'all_workers' | 'all_employers' | 'all_users';
       userId?: string;
       title: string;
       message: string;
+      link?: string;
     };
 
     if (!title || !message) {
       throw new AppError(400, 'INVALID_NOTIFICATION', 'Title and message are required');
+    }
+
+    const cleanLink = typeof link === 'string' ? link.trim() : '';
+    if (cleanLink && !/^https?:\/\/\S+$/i.test(cleanLink)) {
+      throw new AppError(400, 'INVALID_LINK', 'Link must be a valid http:// or https:// URL');
     }
 
     let recipientIds: string[] = [];
@@ -1405,6 +1411,9 @@ export const sendAdminNotification = async (
         .map((d) => d.id);
     }
 
+    const broadcastId = `bc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const resolvedGroup = targetGroup || (userId ? 'user' : 'all_users');
+
     await Promise.all(
       recipientIds.map((uid) =>
         createAndDispatchNotification({
@@ -1412,6 +1421,10 @@ export const sendAdminNotification = async (
           title: title.trim(),
           message: message.trim(),
           type: 'system',
+          link: cleanLink || undefined,
+          broadcastId,
+          targetGroup: resolvedGroup,
+          sentByAdmin: true,
         })
       )
     );
@@ -1420,12 +1433,162 @@ export const sendAdminNotification = async (
       adminId: req.user!.uid,
       action: 'SEND_NOTIFICATION',
       module: 'notifications',
-      targetId: userId || targetGroup || 'broadcast',
+      targetId: broadcastId,
       targetType: 'system',
-      details: { count: recipientIds.length, title },
+      details: { count: recipientIds.length, title, link: cleanLink, targetGroup: resolvedGroup },
     });
 
-    res.status(201).json({ success: true, data: { sentCount: recipientIds.length } });
+    res.status(201).json({ success: true, data: { sentCount: recipientIds.length, broadcastId } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listAdminNotifications = async (
+  _req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const snap = await firestore.collection('notifications').where('type', '==', 'system').get();
+    const grouped = new Map<
+      string,
+      {
+        id: string;
+        broadcastId: string | null;
+        title: string;
+        message: string;
+        link: string;
+        targetGroup: string;
+        recipientCount: number;
+        createdAt: string | null;
+      }
+    >();
+
+    for (const d of snap.docs) {
+      const data = serializeDoc<Record<string, unknown>>(d)!;
+      const bId = data.broadcastId ? String(data.broadcastId) : '';
+      const key = bId || `${String(data.title || '')}::${String(data.message || '')}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.recipientCount += 1;
+      } else {
+        grouped.set(key, {
+          id: bId || d.id,
+          broadcastId: bId || null,
+          title: String(data.title || ''),
+          message: String(data.message || ''),
+          link: String(data.link || ''),
+          targetGroup: String(data.targetGroup || 'all_users'),
+          recipientCount: 1,
+          createdAt: data.createdAt ? String(data.createdAt) : null,
+        });
+      }
+    }
+
+    const items = Array.from(grouped.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    res.status(200).json({ success: true, data: { items } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const findNotificationDocsByBroadcastOrId = async (id: string) => {
+  const byBroadcast = await firestore
+    .collection('notifications')
+    .where('broadcastId', '==', id)
+    .get();
+  if (!byBroadcast.empty) return byBroadcast.docs;
+
+  const single = await firestore.collection('notifications').doc(id).get();
+  if (single.exists) {
+    const data = single.data()!;
+    const siblings = await firestore
+      .collection('notifications')
+      .where('type', '==', 'system')
+      .where('title', '==', data.title || '')
+      .where('message', '==', data.message || '')
+      .get();
+    return siblings.empty ? [single] : siblings.docs;
+  }
+  return [];
+};
+
+export const updateAdminNotification = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const { title, message, link } = req.body as {
+      title?: string;
+      message?: string;
+      link?: string;
+    };
+
+    const cleanLink = typeof link === 'string' ? link.trim() : undefined;
+    if (cleanLink && !/^https?:\/\/\S+$/i.test(cleanLink)) {
+      throw new AppError(400, 'INVALID_LINK', 'Link must be a valid http:// or https:// URL');
+    }
+
+    const docs = await findNotificationDocsByBroadcastOrId(id);
+    if (docs.length === 0) {
+      throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found');
+    }
+
+    const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (typeof title === 'string' && title.trim()) updates.title = title.trim();
+    if (typeof message === 'string' && message.trim()) updates.message = message.trim();
+    if (cleanLink !== undefined) updates.link = cleanLink;
+
+    const batch = firestore.batch();
+    docs.forEach((d) => batch.update(d.ref, updates as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>));
+    await batch.commit();
+
+    await logAdminAction({
+      adminId: req.user!.uid,
+      action: 'UPDATE_NOTIFICATION',
+      module: 'notifications',
+      targetId: id,
+      targetType: 'system',
+      details: { updatedCount: docs.length },
+    });
+
+    res.status(200).json({ success: true, data: { updatedCount: docs.length } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const deleteAdminNotification = async (
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const docs = await findNotificationDocsByBroadcastOrId(id);
+    if (docs.length === 0) {
+      throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found');
+    }
+
+    const batch = firestore.batch();
+    docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+
+    await logAdminAction({
+      adminId: req.user!.uid,
+      action: 'DELETE_NOTIFICATION',
+      module: 'notifications',
+      targetId: id,
+      targetType: 'system',
+      details: { deletedCount: docs.length },
+    });
+
+    res.status(200).json({ success: true, data: { deletedCount: docs.length } });
   } catch (err) {
     next(err);
   }
