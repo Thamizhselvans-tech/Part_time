@@ -406,35 +406,47 @@ export const deleteUserByAdmin = async (
     }
 
     const ref = firestore.collection('users').doc(targetUid);
-    const snap = await ref.get();
-    if (!snap.exists || snap.data()!.isDeleted) {
+    const wpRef = firestore.collection('workerProfiles').doc(targetUid);
+    const epRef = firestore.collection('employerProfiles').doc(targetUid);
+    const [snap, wpSnap, epSnap] = await Promise.all([ref.get(), wpRef.get(), epRef.get()]);
+
+    const userExistsActive = snap.exists && !snap.data()?.isDeleted;
+    if (!userExistsActive && !wpSnap.exists && !epSnap.exists) {
       throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
-    await ref.update({
-      isDeleted: true,
-      accountStatus: 'blocked',
-      isActive: false,
-      deletedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    await firebaseAuth.revokeRefreshTokens(targetUid).catch(() => undefined);
-
-    if (snap.data()!.role === 'employer') {
-      const jobSnaps = await firestore.collection('jobs').where('employerId', '==', targetUid).get();
-      const batch = firestore.batch();
-      jobSnaps.docs.forEach((d) => {
-        if (['open', 'active'].includes(d.data().status)) {
-          batch.update(d.ref, { status: 'removed', updatedAt: serverTimestamp() });
-        }
+    if (userExistsActive) {
+      await ref.update({
+        isDeleted: true,
+        accountStatus: 'blocked',
+        isActive: false,
+        deletedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-      await batch.commit();
+      await firebaseAuth.revokeRefreshTokens(targetUid).catch(() => undefined);
+
+      if (snap.data()?.role === 'employer') {
+        const jobSnaps = await firestore.collection('jobs').where('employerId', '==', targetUid).get();
+        const batch = firestore.batch();
+        jobSnaps.docs.forEach((d) => {
+          if (['open', 'active'].includes(d.data().status)) {
+            batch.update(d.ref, { status: 'removed', updatedAt: serverTimestamp() });
+          }
+        });
+        await batch.commit();
+      }
     }
 
+    await Promise.all([
+      wpSnap.exists ? wpRef.delete().catch(() => undefined) : Promise.resolve(),
+      epSnap.exists ? epRef.delete().catch(() => undefined) : Promise.resolve(),
+    ]);
+
+    const roleHint = snap.exists ? snap.data()?.role : epSnap.exists ? 'employer' : 'worker';
     await logAdminAction({
       adminId: req.user!.uid,
       action: 'DELETE_USER',
-      module: snap.data()!.role === 'employer' ? 'employers' : 'workers',
+      module: roleHint === 'employer' ? 'employers' : 'workers',
       targetId: targetUid,
       targetType: 'user',
     });
