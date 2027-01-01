@@ -82,12 +82,21 @@ export const register = async (req: Request, res: Response, next: NextFunction):
     const { name, email, phone, password, role, location, companyName, employerType } = req.body;
 
     const [byEmail, byPhone] = await Promise.all([
-      firestore.collection('users').where('email', '==', email).limit(1).get(),
-      firestore.collection('users').where('phoneNumber', '==', phone).limit(1).get(),
+      firestore.collection('users').where('email', '==', email).get(),
+      firestore.collection('users').where('phoneNumber', '==', phone).get(),
     ]);
 
-    if (!byEmail.empty || !byPhone.empty) {
-      throw new AppError(409, 'DUPLICATE_USER', 'An account with this email or phone already exists');
+    for (const d of [...byEmail.docs, ...byPhone.docs]) {
+      if (d.data()?.isDeleted) {
+        await Promise.all([
+          firestore.collection('users').doc(d.id).delete().catch(() => undefined),
+          firestore.collection('workerProfiles').doc(d.id).delete().catch(() => undefined),
+          firestore.collection('employerProfiles').doc(d.id).delete().catch(() => undefined),
+          firebaseAuth.deleteUser(d.id).catch(() => undefined),
+        ]);
+      } else {
+        throw new AppError(409, 'DUPLICATE_USER', 'An account with this email or phone already exists');
+      }
     }
 
     let uid: string;
@@ -102,9 +111,22 @@ export const register = async (req: Request, res: Response, next: NextFunction):
     } catch (fbErr: unknown) {
       const code = (fbErr as { code?: string })?.code;
       if (code === 'auth/email-already-exists') {
-        throw new AppError(409, 'DUPLICATE_USER', 'An account with this email already exists');
+        const oldAuth = await firebaseAuth.getUserByEmail(email).catch(() => null);
+        const existingDoc = oldAuth ? await firestore.collection('users').doc(oldAuth.uid).get() : null;
+        if (oldAuth && (!existingDoc?.exists || existingDoc.data()?.isDeleted)) {
+          await firebaseAuth.deleteUser(oldAuth.uid).catch(() => undefined);
+          if (existingDoc?.exists) {
+            await firestore.collection('users').doc(oldAuth.uid).delete().catch(() => undefined);
+          }
+          const fbUser = await firebaseAuth.createUser({ email, password, displayName: name });
+          uid = fbUser.uid;
+          await firebaseAuth.setCustomUserClaims(uid, { role });
+        } else {
+          throw new AppError(409, 'DUPLICATE_USER', 'An account with this email already exists');
+        }
+      } else {
+        throw fbErr;
       }
-      throw fbErr;
     }
 
     const passwordHash = await hashPassword(password);

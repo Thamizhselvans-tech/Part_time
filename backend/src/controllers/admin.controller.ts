@@ -238,16 +238,48 @@ export const createUserByAdmin = async (
     }
 
     const normEmail = email.trim().toLowerCase();
-    const existing = await firestore.collection('users').where('email', '==', normEmail).limit(1).get();
-    if (!existing.empty) {
-      throw new AppError(409, 'DUPLICATE_USER', 'A user with this email already exists');
+    const normPhone = phone.trim();
+    const [byEmail, byPhone] = await Promise.all([
+      firestore.collection('users').where('email', '==', normEmail).get(),
+      normPhone ? firestore.collection('users').where('phoneNumber', '==', normPhone).get() : Promise.resolve(null),
+    ]);
+
+    const allMatches = [...byEmail.docs, ...(byPhone ? byPhone.docs : [])];
+    for (const d of allMatches) {
+      if (d.data()?.isDeleted) {
+        await Promise.all([
+          firestore.collection('users').doc(d.id).delete().catch(() => undefined),
+          firestore.collection('workerProfiles').doc(d.id).delete().catch(() => undefined),
+          firestore.collection('employerProfiles').doc(d.id).delete().catch(() => undefined),
+          firebaseAuth.deleteUser(d.id).catch(() => undefined),
+        ]);
+      } else {
+        throw new AppError(409, 'DUPLICATE_USER', 'A user with this email or phone already exists');
+      }
     }
 
-    const fbUser = await firebaseAuth.createUser({
-      email: normEmail,
-      password: password || 'TempPass123!',
-      displayName: name.trim(),
-    });
+    let fbUser;
+    try {
+      fbUser = await firebaseAuth.createUser({
+        email: normEmail,
+        password: password || 'TempPass123!',
+        displayName: name.trim(),
+      });
+    } catch (fbErr: unknown) {
+      if ((fbErr as { code?: string })?.code === 'auth/email-already-exists') {
+        const oldAuthUser = await firebaseAuth.getUserByEmail(normEmail).catch(() => null);
+        if (oldAuthUser) {
+          await firebaseAuth.deleteUser(oldAuthUser.uid).catch(() => undefined);
+        }
+        fbUser = await firebaseAuth.createUser({
+          email: normEmail,
+          password: password || 'TempPass123!',
+          displayName: name.trim(),
+        });
+      } else {
+        throw fbErr;
+      }
+    }
     await firebaseAuth.setCustomUserClaims(fbUser.uid, { role });
 
     const { location: normLoc, flat } = normalizeLocFields({
@@ -410,23 +442,13 @@ export const deleteUserByAdmin = async (
     const epRef = firestore.collection('employerProfiles').doc(targetUid);
     const [snap, wpSnap, epSnap] = await Promise.all([ref.get(), wpRef.get(), epRef.get()]);
 
-    const userExistsActive = snap.exists && !snap.data()?.isDeleted;
-    if (!userExistsActive && !wpSnap.exists && !epSnap.exists) {
+    if (!snap.exists && !wpSnap.exists && !epSnap.exists) {
       throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
-    if (userExistsActive) {
-      await ref.update({
-        isDeleted: true,
-        accountStatus: 'blocked',
-        isActive: false,
-        deletedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      await firebaseAuth.revokeRefreshTokens(targetUid).catch(() => undefined);
-
-      if (snap.data()?.role === 'employer') {
-        const jobSnaps = await firestore.collection('jobs').where('employerId', '==', targetUid).get();
+    if (snap.data()?.role === 'employer') {
+      const jobSnaps = await firestore.collection('jobs').where('employerId', '==', targetUid).get();
+      if (!jobSnaps.empty) {
         const batch = firestore.batch();
         jobSnaps.docs.forEach((d) => {
           if (['open', 'active'].includes(d.data().status)) {
@@ -438,8 +460,10 @@ export const deleteUserByAdmin = async (
     }
 
     await Promise.all([
+      snap.exists ? ref.delete().catch(() => undefined) : Promise.resolve(),
       wpSnap.exists ? wpRef.delete().catch(() => undefined) : Promise.resolve(),
       epSnap.exists ? epRef.delete().catch(() => undefined) : Promise.resolve(),
+      firebaseAuth.deleteUser(targetUid).catch(() => undefined),
     ]);
 
     const roleHint = snap.exists ? snap.data()?.role : epSnap.exists ? 'employer' : 'worker';
@@ -484,7 +508,10 @@ export const bulkUserAction = async (
       } else if (action === 'suspend') {
         batch.update(ref, { accountStatus: 'suspended', isActive: false, updatedAt: serverTimestamp() });
       } else if (action === 'delete') {
-        batch.update(ref, { isDeleted: true, accountStatus: 'blocked', isActive: false, deletedAt: serverTimestamp() });
+        batch.delete(ref);
+        batch.delete(firestore.collection('workerProfiles').doc(uid));
+        batch.delete(firestore.collection('employerProfiles').doc(uid));
+        await firebaseAuth.deleteUser(uid).catch(() => undefined);
       }
       affected++;
     }
