@@ -85,6 +85,8 @@ export const AdminPortal: React.FC = () => {
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
   const [workerVerifications, setWorkerVerifications] = useState<Array<Record<string, unknown>>>([]);
   const [verifications, setVerifications] = useState<Array<Record<string, unknown>>>([]);
+  const [workerVerifyFilter, setWorkerVerifyFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
+  const [employerVerifyFilter, setEmployerVerifyFilter] = useState<'pending' | 'approved' | 'rejected'>('pending');
   const [jobs, setJobs] = useState<Array<Record<string, unknown>>>([]);
   const [applications, setApplications] = useState<Array<Record<string, unknown>>>([]);
   const [categories, setCategories] = useState<Array<Record<string, unknown>>>([]);
@@ -290,6 +292,16 @@ export const AdminPortal: React.FC = () => {
     loadAll();
   };
 
+  const matchesVerificationBucket = (
+    item: Record<string, unknown>,
+    bucket: 'pending' | 'approved' | 'rejected'
+  ) => {
+    const st = String(item.verificationStatus || 'pending').toLowerCase();
+    if (bucket === 'approved') return st === 'verified';
+    if (bucket === 'rejected') return st === 'rejected';
+    return st !== 'verified' && st !== 'rejected';
+  };
+
   const handleVerifyEmployer = async (
     id: string,
     verificationStatus: 'verified' | 'rejected' | 'additional_docs_required',
@@ -297,6 +309,8 @@ export const AdminPortal: React.FC = () => {
   ) => {
     await api.patch(`/admin/employers/${id}/verify`, { verificationStatus, reason });
     showToast(`Employer marked as ${verificationStatus}`);
+    if (verificationStatus === 'verified') setEmployerVerifyFilter('approved');
+    else if (verificationStatus === 'rejected') setEmployerVerifyFilter('rejected');
     loadAll();
   };
 
@@ -307,6 +321,8 @@ export const AdminPortal: React.FC = () => {
   ) => {
     await api.patch(`/admin/workers/${id}/verify`, { verificationStatus, reason });
     showToast(`Worker marked as ${verificationStatus}`);
+    if (verificationStatus === 'verified') setWorkerVerifyFilter('approved');
+    else if (verificationStatus === 'rejected') setWorkerVerifyFilter('rejected');
     loadAll();
   };
 
@@ -841,63 +857,151 @@ export const AdminPortal: React.FC = () => {
                 </div>
               )}
 
-              {activeTab === 'workerVerifications' && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h1 className="text-xl font-bold mb-4">Worker Verification</h1>
-                  {filterBySearch(workerVerifications).length === 0 ? (
-                    <EmptyState title="No worker profiles" description="No worker verification requests yet." />
-                  ) : (
-                    <div className="space-y-3">
-                      {filterBySearch(workerVerifications).map((w) => (
-                        <div key={String(w.id)} className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3">
-                          <div>
-                            <p className="font-semibold">{String(w.fullName || 'Worker')}</p>
-                            <p className="text-xs text-slate-500">
-                              {String(w.email || '')} · {String(w.phoneNumber || '')} · Status:{' '}
-                              <span className="font-semibold uppercase text-[#2563EB]">{String(w.verificationStatus || 'pending')}</span>
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <button onClick={() => setSelectedProfile(w)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-semibold">View Profile</button>
-                            <button onClick={() => handleVerifyWorker(String(w.id), 'verified')} className="rounded-lg bg-[#16A34A] px-3 py-1 text-xs font-semibold text-white">Approve</button>
-                            <button onClick={() => handleVerifyWorker(String(w.id), 'additional_docs_required', 'Please upload clearer ID')} className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white">Request Docs</button>
-                            <button onClick={() => handleVerifyWorker(String(w.id), 'rejected', 'Verification rejected by admin')} className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white">Reject</button>
-                          </div>
-                        </div>
-                      ))}
+              {activeTab === 'workerVerifications' && (() => {
+                const filteredAll = filterBySearch(workerVerifications);
+                const pendingCount = filteredAll.filter((w) => matchesVerificationBucket(w, 'pending')).length;
+                const approvedCount = filteredAll.filter((w) => matchesVerificationBucket(w, 'approved')).length;
+                const rejectedCount = filteredAll.filter((w) => matchesVerificationBucket(w, 'rejected')).length;
+                const visibleList = filteredAll.filter((w) => matchesVerificationBucket(w, workerVerifyFilter));
+                return (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                      <h1 className="text-xl font-bold">Worker Verification</h1>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { id: 'pending', label: `Pending / New (${pendingCount})`, activeClass: 'bg-[#2563EB] text-white' },
+                            { id: 'approved', label: `Approved (${approvedCount})`, activeClass: 'bg-[#16A34A] text-white' },
+                            { id: 'rejected', label: `Rejected (${rejectedCount})`, activeClass: 'bg-[#DC2626] text-white' },
+                          ] as const
+                        ).map((sub) => (
+                          <button
+                            key={sub.id}
+                            onClick={() => setWorkerVerifyFilter(sub.id)}
+                            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                              workerVerifyFilter === sub.id
+                                ? sub.activeClass
+                                : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
+                    {visibleList.length === 0 ? (
+                      <EmptyState
+                        title={`No ${workerVerifyFilter} worker profiles`}
+                        description={
+                          workerVerifyFilter === 'pending'
+                            ? 'New worker registrations awaiting verification will appear here.'
+                            : `No ${workerVerifyFilter} workers yet.`
+                        }
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {visibleList.map((w) => (
+                          <div key={String(w.id)} className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3">
+                            <div>
+                              <p className="font-semibold">{String(w.fullName || 'Worker')}</p>
+                              <p className="text-xs text-slate-500">
+                                {w.registrationId ? `${String(w.registrationId)} · ` : ''}
+                                {String(w.email || '')} · {String(w.phoneNumber || '')} · Status:{' '}
+                                <span className="font-semibold uppercase text-[#2563EB]">{String(w.verificationStatus || 'pending')}</span>
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button onClick={() => setSelectedProfile(w)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-semibold">View Profile</button>
+                              {workerVerifyFilter !== 'approved' && (
+                                <button onClick={() => handleVerifyWorker(String(w.id), 'verified')} className="rounded-lg bg-[#16A34A] px-3 py-1 text-xs font-semibold text-white">Approve</button>
+                              )}
+                              {workerVerifyFilter === 'pending' && (
+                                <button onClick={() => handleVerifyWorker(String(w.id), 'additional_docs_required', 'Please upload clearer ID')} className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white">Request Docs</button>
+                              )}
+                              {workerVerifyFilter !== 'rejected' && (
+                                <button onClick={() => handleVerifyWorker(String(w.id), 'rejected', 'Verification rejected by admin')} className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white">Reject</button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
-              {activeTab === 'verifications' && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-                  <h1 className="text-xl font-bold mb-4">Employer Verification</h1>
-                  {filterBySearch(verifications).length === 0 ? (
-                    <EmptyState title="No employer profiles" description="No employer verification requests yet." />
-                  ) : (
-                    <div className="space-y-3">
-                      {filterBySearch(verifications).map((v) => (
-                        <div key={String(v.id)} className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3">
-                          <div>
-                            <p className="font-semibold">{String(v.businessName || v.companyName)}</p>
-                            <p className="text-xs text-slate-500">
-                              Owner: {String(v.ownerName || '')} · Status:{' '}
-                              <span className="font-semibold uppercase text-[#2563EB]">{String(v.verificationStatus || 'pending')}</span>
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <button onClick={() => setSelectedProfile(v)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-semibold">View Business</button>
-                            <button onClick={() => handleVerifyEmployer(String(v.id), 'verified')} className="rounded-lg bg-[#16A34A] px-3 py-1 text-xs font-semibold text-white">Approve</button>
-                            <button onClick={() => handleVerifyEmployer(String(v.id), 'additional_docs_required', 'Please upload business registration')} className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white">Request Docs</button>
-                            <button onClick={() => handleVerifyEmployer(String(v.id), 'rejected', 'Verification rejected by admin')} className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white">Reject</button>
-                          </div>
-                        </div>
-                      ))}
+              {activeTab === 'verifications' && (() => {
+                const filteredAll = filterBySearch(verifications);
+                const pendingCount = filteredAll.filter((v) => matchesVerificationBucket(v, 'pending')).length;
+                const approvedCount = filteredAll.filter((v) => matchesVerificationBucket(v, 'approved')).length;
+                const rejectedCount = filteredAll.filter((v) => matchesVerificationBucket(v, 'rejected')).length;
+                const visibleList = filteredAll.filter((v) => matchesVerificationBucket(v, employerVerifyFilter));
+                return (
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                      <h1 className="text-xl font-bold">Employer Verification</h1>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { id: 'pending', label: `Pending / New (${pendingCount})`, activeClass: 'bg-[#2563EB] text-white' },
+                            { id: 'approved', label: `Approved (${approvedCount})`, activeClass: 'bg-[#16A34A] text-white' },
+                            { id: 'rejected', label: `Rejected (${rejectedCount})`, activeClass: 'bg-[#DC2626] text-white' },
+                          ] as const
+                        ).map((sub) => (
+                          <button
+                            key={sub.id}
+                            onClick={() => setEmployerVerifyFilter(sub.id)}
+                            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                              employerVerifyFilter === sub.id
+                                ? sub.activeClass
+                                : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </div>
-              )}
+                    {visibleList.length === 0 ? (
+                      <EmptyState
+                        title={`No ${employerVerifyFilter} employer profiles`}
+                        description={
+                          employerVerifyFilter === 'pending'
+                            ? 'New employer registrations awaiting verification will appear here.'
+                            : `No ${employerVerifyFilter} employers yet.`
+                        }
+                      />
+                    ) : (
+                      <div className="space-y-3">
+                        {visibleList.map((v) => (
+                          <div key={String(v.id)} className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3">
+                            <div>
+                              <p className="font-semibold">{String(v.businessName || v.companyName)}</p>
+                              <p className="text-xs text-slate-500">
+                                {v.registrationId ? `${String(v.registrationId)} · ` : ''}
+                                Owner: {String(v.ownerName || '')} · Status:{' '}
+                                <span className="font-semibold uppercase text-[#2563EB]">{String(v.verificationStatus || 'pending')}</span>
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button onClick={() => setSelectedProfile(v)} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs font-semibold">View Business</button>
+                              {employerVerifyFilter !== 'approved' && (
+                                <button onClick={() => handleVerifyEmployer(String(v.id), 'verified')} className="rounded-lg bg-[#16A34A] px-3 py-1 text-xs font-semibold text-white">Approve</button>
+                              )}
+                              {employerVerifyFilter === 'pending' && (
+                                <button onClick={() => handleVerifyEmployer(String(v.id), 'additional_docs_required', 'Please upload business registration')} className="rounded-lg bg-[#F59E0B] px-3 py-1 text-xs font-semibold text-white">Request Docs</button>
+                              )}
+                              {employerVerifyFilter !== 'rejected' && (
+                                <button onClick={() => handleVerifyEmployer(String(v.id), 'rejected', 'Verification rejected by admin')} className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white">Reject</button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {activeTab === 'jobs' && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
