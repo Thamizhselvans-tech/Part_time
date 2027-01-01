@@ -921,6 +921,12 @@ export const AdminPortal: React.FC = () => {
                               {workerVerifyFilter !== 'rejected' && (
                                 <button onClick={() => handleVerifyWorker(String(w.id), 'rejected', 'Verification rejected by admin')} className="rounded-lg bg-[#DC2626] px-3 py-1 text-xs font-semibold text-white">Reject</button>
                               )}
+                              <button
+                                onClick={() => handleDeleteUser(String(w.userId || w.id), String(w.fullName || 'Worker'))}
+                                className="rounded-lg bg-slate-800 dark:bg-slate-700 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-900"
+                              >
+                                Delete
+                              </button>
                             </div>
                           </div>
                         ))}
